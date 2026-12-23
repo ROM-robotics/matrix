@@ -1,0 +1,22 @@
+[Unit]
+Description=Matrix Terminal Remote Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mr_robot
+Group=mr_robot
+WorkingDirectory=/opt/matrix-term-bot
+EnvironmentFile=/etc/matrix-term-bot/bot.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=%h/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+ExecStart=/opt/matrix-term-bot/.venv/bin/python /opt/matrix-term-bot/matrix_term_bot.py
+Restart=always
+RestartSec=10
+
+# Basic hardening (avoid PrivateTmp/ProtectHome: user commands may need /home or /tmp)
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

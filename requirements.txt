@@ -1,0 +1,5 @@
+# Async Matrix client used by matrix_term_bot.py.
+# Includes E2EE support (vodozemac via matrix-nio[e2e]) for encrypted rooms.
+# On older matrix-nio releases that used libolm, `sudo apt install libolm-dev`
+# is also required.
+matrix-nio[e2e]>=0.24.0,<1.0

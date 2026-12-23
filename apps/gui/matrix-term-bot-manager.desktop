@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Matrix Terminal Bot Manager
+Comment=Start, stop, install, and uninstall the Matrix terminal bot service
+Exec=/usr/bin/python3 "/home/mr_robot/Desktop/Git/matrix/apps/gui/matrix_term_bot_gui.py"
+Icon=/home/mr_robot/Desktop/Git/matrix/apps/gui/matrix-term-bot-manager.svg
+Terminal=false
+Categories=Utility;System;
+StartupNotify=true

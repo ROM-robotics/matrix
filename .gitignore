@@ -1,0 +1,27 @@
+# Virtual environments
+.venv/
+venv/
+
+# Secrets / environment files
+.env
+.env.*
+*.env
+bot.env
+bot.env.*
+!bot.env.example
+*.bk
+*.bak
+*.orig
+*.swp
+*.key
+*.pem
+*.p12
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local scratch
+build/
+*.log
