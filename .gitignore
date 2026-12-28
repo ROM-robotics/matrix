@@ -33,3 +33,4 @@ DerivedData/
 
 # macOS Finder metadata
 .DS_Store
+.vscode/

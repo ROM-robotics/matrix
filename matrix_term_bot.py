@@ -11,6 +11,7 @@ whitelisted user:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import json
 import logging
@@ -55,8 +56,13 @@ HOMESERVER = os.getenv("MATRIX_HOMESERVER", "https://matrix.org")
 BOT_USER_ID = os.getenv("MATRIX_BOT_USER_ID", "")
 DEVICE_ID = os.getenv("MATRIX_DEVICE_ID", "LINUX_PC_BOT")
 ACCESS_TOKEN = os.getenv("MATRIX_ACCESS_TOKEN", "")
+REFRESH_TOKEN = os.getenv("MATRIX_REFRESH_TOKEN", "").strip()
+TOKEN_STATE_PATH = os.getenv("MATRIX_TOKEN_STATE_PATH", "").strip()
 STORE_PATH = os.getenv("MATRIX_STORE_PATH", "").strip()
 DEFAULT_STORE_PATH = str(Path.home() / ".local/share/matrix-term-bot/store")
+DEFAULT_TOKEN_STATE_PATH = str(
+    Path.home() / ".local/share/matrix-term-bot/token.json"
+)
 
 ALLOWED_USER_ID = os.getenv("MATRIX_ALLOWED_USER", "")
 ALLOWED_ROOM_ID = os.getenv("MATRIX_ALLOWED_ROOM", "")
@@ -178,11 +184,12 @@ def validate_config() -> None:
     required = {
         "MATRIX_HOMESERVER": HOMESERVER,
         "MATRIX_BOT_USER_ID": BOT_USER_ID,
-        "MATRIX_ACCESS_TOKEN": ACCESS_TOKEN,
         "MATRIX_ALLOWED_USER": ALLOWED_USER_ID,
         "MATRIX_ALLOWED_ROOM": ALLOWED_ROOM_ID,
     }
     missing = [name for name, value in required.items() if not value]
+    if not ACCESS_TOKEN and not REFRESH_TOKEN:
+        missing.append("MATRIX_ACCESS_TOKEN or MATRIX_REFRESH_TOKEN")
     if missing:
         raise SystemExit(
             "Missing required environment variables: " + ", ".join(missing)
@@ -193,6 +200,275 @@ def validate_config() -> None:
         raise SystemExit("OPENCODE_TIMEOUT must be greater than 0")
     if AI_MAX_OUTPUT <= 0:
         raise SystemExit("OPENCODE_MAX_OUTPUT must be greater than 0")
+
+
+class TokenRefreshError(Exception):
+    """Raised when a Matrix refresh-token request fails."""
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+class TokenManager:
+    """Keep a Matrix access token fresh via the refresh-token flow.
+
+    The initial refresh token comes from ``MATRIX_REFRESH_TOKEN``. Because
+    Matrix refresh tokens may rotate on every refresh, the latest pair is
+    persisted atomically to an owner-only state file so restarts do not reuse
+    an already-consumed refresh token. Secrets are never logged.
+    """
+
+    def __init__(
+        self,
+        client,
+        *,
+        user_id: str,
+        device_id: str,
+        access_token: str,
+        refresh_token: str,
+        state_path: str | os.PathLike[str] | None = None,
+    ) -> None:
+        self.client = client
+        self.user_id = user_id
+        self.device_id = device_id
+        self.access_token = access_token
+        self.refresh_token = refresh_token
+        self.state_path = Path(
+            os.path.expanduser(str(state_path or DEFAULT_TOKEN_STATE_PATH))
+        )
+        self.expires_at: float | None = None
+        self.token_lifetime: float | None = None
+        self._seed_hash = _token_hash(refresh_token) if refresh_token else ""
+        self._lock = asyncio.Lock()
+        self._stop_event = asyncio.Event()
+        self._last_refresh = 0.0
+        self._retry_not_before = 0.0
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.refresh_token)
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    def _load_state(self) -> dict:
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except Exception as exc:
+            LOGGER.warning(
+                "Could not read token state file %s: %s", self.state_path, exc
+            )
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        if (
+            data.get("user_id") != self.user_id
+            or data.get("device_id") != self.device_id
+        ):
+            LOGGER.warning(
+                "Ignoring token state for a different user/device: %s",
+                self.state_path,
+            )
+            return {}
+        return data
+
+    async def initialize(self) -> None:
+        if not self.refresh_token:
+            return
+
+        env_refresh = self.refresh_token
+        state = self._load_state()
+        if state:
+            state_seed = str(state.get("seed_hash") or "")
+            if state_seed and _token_hash(env_refresh) != state_seed:
+                LOGGER.info(
+                    "MATRIX_REFRESH_TOKEN changed; resetting cached token state"
+                )
+                state = {}
+            else:
+                state_refresh = str(state.get("refresh_token") or "")
+                if state_refresh:
+                    self.refresh_token = state_refresh
+                state_access = str(state.get("access_token") or "")
+                if state_access:
+                    self.access_token = state_access
+                exp = state.get("expires_at")
+                if isinstance(exp, (int, float)):
+                    self.expires_at = float(exp)
+                lifetime = state.get("lifetime")
+                if isinstance(lifetime, (int, float)):
+                    self.token_lifetime = float(lifetime)
+
+        if (
+            self.access_token
+            and self.expires_at is not None
+            and self.expires_at > time.time() + 5
+        ):
+            self.client.access_token = self.access_token
+            return
+
+        try:
+            await self.refresh()
+        except TokenRefreshError as exc:
+            if not self.access_token:
+                raise SystemExit(f"Token refresh failed: {exc}")
+            LOGGER.warning(
+                "Initial token refresh failed (%s); trying existing access token",
+                exc,
+            )
+            self.client.access_token = self.access_token
+
+    async def _request_refresh(self, refresh_token: str) -> dict:
+        if not hasattr(self.client, "send"):
+            raise TokenRefreshError("client does not support refresh requests")
+        try:
+            response = await self.client.send(
+                "POST",
+                "/_matrix/client/v3/refresh",
+                data=json.dumps({"refresh_token": refresh_token}),
+                headers={"Content-Type": "application/json"},
+            )
+        except Exception as exc:
+            raise TokenRefreshError(f"request failed: {exc}") from exc
+
+        try:
+            status = int(getattr(response, "status", 0) or 0)
+            try:
+                data = await response.json(content_type=None)
+            except TypeError:
+                data = await response.json()
+        except Exception as exc:
+            raise TokenRefreshError(f"invalid response: {exc}") from exc
+        finally:
+            release = getattr(response, "release", None)
+            if callable(release):
+                release()
+
+        if status != 200 or not isinstance(data, dict) or not data.get("access_token"):
+            errcode = data.get("errcode", "?") if isinstance(data, dict) else "?"
+            error = data.get("error", "") if isinstance(data, dict) else ""
+            raise TokenRefreshError(f"HTTP {status}: {errcode} {error}".strip())
+        return data
+
+    def _save_state(self) -> None:
+        if not self.refresh_token:
+            return
+        payload = {
+            "user_id": self.user_id,
+            "device_id": self.device_id,
+            "access_token": self.access_token,
+            "refresh_token": self.refresh_token,
+            "expires_at": self.expires_at,
+            "lifetime": self.token_lifetime,
+            "seed_hash": self._seed_hash,
+            "updated_at": time.time(),
+        }
+        tmp = self.state_path.with_name(self.state_path.name + ".tmp")
+        try:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(payload, fh)
+                    fh.write("\n")
+                    fh.flush()
+                    os.fsync(fh.fileno())
+            except Exception:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self.state_path)
+            os.chmod(self.state_path, 0o600)
+        except Exception as exc:
+            LOGGER.error(
+                "Could not save token state file %s: %s; "
+                "a rotated refresh token will be lost on restart",
+                self.state_path,
+                exc,
+            )
+
+    async def _refresh_locked(self, failed_token: str | None = None) -> bool:
+        if failed_token is not None and self.access_token != failed_token:
+            return True
+        if not self.refresh_token:
+            return False
+        data = await self._request_refresh(self.refresh_token)
+        new_access = str(data.get("access_token") or "")
+        if not new_access:
+            raise TokenRefreshError("refresh response did not include access_token")
+        self.access_token = new_access
+        self.refresh_token = str(data.get("refresh_token") or self.refresh_token)
+        expires_in_ms = data.get("expires_in_ms")
+        if isinstance(expires_in_ms, (int, float)) and expires_in_ms > 0:
+            self.token_lifetime = float(expires_in_ms) / 1000.0
+            self.expires_at = time.time() + self.token_lifetime
+        else:
+            self.token_lifetime = None
+            self.expires_at = None
+        self._last_refresh = time.monotonic()
+        self._retry_not_before = 0.0
+        self.client.access_token = self.access_token
+        self._save_state()
+        if self.expires_at is not None:
+            LOGGER.info(
+                "Matrix access token refreshed (expires in %ds)",
+                int(max(0.0, self.expires_at - time.time())),
+            )
+        else:
+            LOGGER.info("Matrix access token refreshed")
+        return True
+
+    async def refresh(self, *, failed_token: str | None = None) -> bool:
+        async with self._lock:
+            return await self._refresh_locked(failed_token=failed_token)
+
+    async def handle_unknown_token(self, failed_token: str | None = None) -> bool:
+        if not self.refresh_token:
+            return False
+        try:
+            return await self.refresh(failed_token=failed_token)
+        except TokenRefreshError as exc:
+            LOGGER.warning("Access token refresh after M_UNKNOWN_TOKEN failed: %s", exc)
+            self._retry_not_before = time.monotonic() + 60.0
+            return False
+
+    def _next_refresh_delay(self) -> float:
+        now_mono = time.monotonic()
+        if self._retry_not_before > now_mono:
+            return max(1.0, self._retry_not_before - now_mono)
+        if self.expires_at is None:
+            return 3600.0
+        remaining = self.expires_at - time.time()
+        lifetime = self.token_lifetime or max(remaining, 1.0)
+        skew = min(60.0, max(5.0, lifetime * 0.2))
+        return max(5.0, remaining - skew)
+
+    async def run_refresh_loop(self) -> None:
+        if not self.enabled:
+            return
+        while not self._stop_event.is_set():
+            delay = self._next_refresh_delay()
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=delay)
+                break
+            except asyncio.TimeoutError:
+                pass
+            try:
+                await self.refresh()
+            except asyncio.CancelledError:
+                raise
+            except TokenRefreshError as exc:
+                LOGGER.warning("Matrix access token refresh failed: %s", exc)
+                self._retry_not_before = time.monotonic() + 60.0
+            except Exception as exc:
+                LOGGER.warning("Unexpected token refresh error: %s", exc)
+                self._retry_not_before = time.monotonic() + 60.0
 
 
 def strip_ansi(text: str) -> str:
@@ -1362,6 +1638,20 @@ async def main() -> None:
     start_ts = int(time.time() * 1000)
 
     client = create_client()
+    token_manager = TokenManager(
+        client,
+        user_id=BOT_USER_ID,
+        device_id=DEVICE_ID,
+        access_token=ACCESS_TOKEN,
+        refresh_token=REFRESH_TOKEN,
+        state_path=TOKEN_STATE_PATH or None,
+    )
+    try:
+        await token_manager.initialize()
+    except SystemExit:
+        await client.close()
+        raise
+    client.access_token = token_manager.access_token
 
     tasks: set[asyncio.Task] = set()
 
@@ -1380,6 +1670,22 @@ async def main() -> None:
     client.add_event_callback(cb, RoomMessageText)
     register_verification_callbacks(client)
 
+    async def on_error_response(response) -> None:
+        if (
+            token_manager.enabled
+            and isinstance(response, ErrorResponse)
+            and getattr(response, "status_code", None) == "M_UNKNOWN_TOKEN"
+        ):
+            if await token_manager.handle_unknown_token(client.access_token):
+                LOGGER.info("Refreshed access token after M_UNKNOWN_TOKEN")
+            else:
+                raise TokenRefreshError(
+                    "Matrix access token is not active and refresh failed"
+                )
+
+    if token_manager.enabled:
+        client.add_response_callback(on_error_response, ErrorResponse)
+
     # Initial sync establishes next_batch without executing backlog commands.
     if client.olm:
         try:
@@ -1396,6 +1702,14 @@ async def main() -> None:
             LOGGER.exception("Initial E2EE setup failed")
 
     initial = await client.sync(timeout=30000, full_state=True)
+    if (
+        not getattr(initial, "next_batch", None)
+        and isinstance(initial, ErrorResponse)
+        and getattr(initial, "status_code", None) == "M_UNKNOWN_TOKEN"
+        and token_manager.enabled
+    ):
+        if await token_manager.handle_unknown_token(client.access_token):
+            initial = await client.sync(timeout=30000, full_state=True)
     if not getattr(initial, "next_batch", None):
         await client.close()
         raise SystemExit(f"Initial sync failed: {initial}")
@@ -1403,9 +1717,16 @@ async def main() -> None:
     await send_text(client, ALLOWED_ROOM_ID, "Matrix terminal bot online.")
     LOGGER.info("Matrix terminal bot online.")
 
+    refresh_task: asyncio.Task | None = None
+    if token_manager.enabled:
+        refresh_task = asyncio.create_task(token_manager.run_refresh_loop())
     try:
         await client.sync_forever(timeout=30000)
     finally:
+        if refresh_task is not None:
+            token_manager.stop()
+            refresh_task.cancel()
+            await asyncio.gather(refresh_task, return_exceptions=True)
         for task in list(tasks):
             task.cancel()
         if tasks:

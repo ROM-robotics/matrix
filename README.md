@@ -34,7 +34,8 @@ deactivate
 ```
 
 - `MATRIX_DEVICE_ID` သည် `MATRIX_ACCESS_TOKEN` ရဲ့ `/account/whoami` `device_id` နဲ့ တိတိကျကျ တူရမယ် (အောက်က Device ID စစ်ဆေးခြင်း ကြည့်ပါ)
-- `.env` ထဲမှာ token/user/room အားလုံး ဖြည့်ပြီးမှ run ပါ
+- `.env` ထဲမှာ token/user/room အားလုံး ဖြည့်ပြီးမှ run ပါ; `MATRIX_ACCESS_TOKEN` နဲ့ `MATRIX_REFRESH_TOKEN` နှစ်ခုအနက် အနည်းဆုံးတစ်ခု လိုပါတယ်
+- **Token အလိုအလျောက် refresh:** Matrix refresh-token flow သုံးချင်ရင် `.env` မှာ `MATRIX_REFRESH_TOKEN` ထည့်ပါ။ Bot က startup နဲ့ သက်တမ်းကုန်ခါနီးမှာ `/_matrix/client/v3/refresh` ခေါ်ပြီး access token အသစ်ယူပါတယ်။ Matrix က refresh token ကို rotate လုပ်တတ်တာမို့ token အသစ်တွေကို `MATRIX_TOKEN_STATE_PATH` (default `~/.local/share/matrix-term-bot/token.json`, mode `600`) မှာ သိမ်းထားပါတယ်။ ဒါကြောင့် state file ကို မဖျက်ပါနဲ့; `.env` မှာ `MATRIX_REFRESH_TOKEN` အသစ်ထည့်လျှင် cached state ကို အလိုအလျောက် reset လုပ်ပါတယ်။
 
 ### $\color{cyan}{\text{Device ID စစ်ဆေးခြင်း}}$
 
@@ -49,6 +50,9 @@ curl -sS -H "Authorization: Bearer ${MATRIX_ACCESS_TOKEN}" \
 ```
 
 ရလာတဲ့ `device_id` ကို `.env`/`bot.env` ရဲ့ `MATRIX_DEVICE_ID` နဲ့ တူအောင်ထားပါ။
+`whoami` က `M_UNKNOWN_TOKEN: Token is not active` ပြန်ရင် token က expire/revoke ဖြစ်နေတာမို့ Element မှာ bot account ကို login ပြန်ဝင်ပြီး token/refresh token အသစ်ယူရပါမယ်။
+
+**Refresh token ရယူနည်း (တစ်ခါတည်း bootstrap):** bot account password နဲ့ login API ကို `"refresh_token": true` ထည့်ခေါ်ပြီး ရလာတဲ့ `refresh_token` ကို `.env`/`bot.env` ရဲ့ `MATRIX_REFRESH_TOKEN` မှာ ထည့်ပါ (password ကို bot.env ထဲ မသိမ်းပါနဲ့)။ ရလာတဲ့ `device_id` ကို `MATRIX_DEVICE_ID` နဲ့ တိုက်ပါ — device တူရင် E2EE store ကို ဆက်သုံးနိုင်ပါတယ်။
 
 ### $\color{cyan}{\text{CLI Run ခြင်း}}$
 
@@ -95,7 +99,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now matrix-term-bot.service
 ```
 
-- `bot.env` တွင် ဖြည့်ရမည့်အဓိကတန်ဖိုးများ — `MATRIX_HOMESERVER`, `MATRIX_BOT_USER_ID`, `MATRIX_DEVICE_ID`, `MATRIX_ACCESS_TOKEN`, `MATRIX_ALLOWED_USER`, `MATRIX_ALLOWED_ROOM`
+- `bot.env` တွင် ဖြည့်ရမည့်အဓိကတန်ဖိုးများ — `MATRIX_HOMESERVER`, `MATRIX_BOT_USER_ID`, `MATRIX_DEVICE_ID`, `MATRIX_ACCESS_TOKEN` (သို့မဟုတ် `MATRIX_REFRESH_TOKEN`), `MATRIX_ALLOWED_USER`, `MATRIX_ALLOWED_ROOM`
+- Token အလိုအလျောက် refresh အတွက် `MATRIX_REFRESH_TOKEN` ကို ထည့်နိုင်ပြီး rotated-token state ကို `MATRIX_TOKEN_STATE_PATH` (default `~/.local/share/matrix-term-bot/token.json`) မှာ mode `600` နဲ့ သိမ်းပါတယ်; state file ကို မဖျက်ပါနဲ့ (token အသစ်နဲ့ reset လုပ်ချင်မှသာ ဖျက်ပါ)
 - `MATRIX_DEVICE_ID` သည် `MATRIX_ACCESS_TOKEN` ရဲ့ `/account/whoami` `device_id` နဲ့ တူရမယ်; Element ထဲ login ဝင်ထားတဲ့ device ကို bot အတွက် မသုံးဘဲ bot အတွက် device/token သီးသန့်သုံးပါ
 - `MATRIX_STORE_PATH` (default `~/.local/share/matrix-term-bot/store`), `SAS_AUTO_VERIFY` စတဲ့ optional တန်ဖိုးတွေကို `bot.env` မှာ ထည့်နိုင်တယ်; `/etc/matrix-term-bot` သည် `root:root` mode `700` နဲ့ `bot.env` သည် mode `600` ဖြစ်ရမယ်
 - E2EE store directory ကို service user (`User=`) ရဲ့ home အောက်မှာ mode `700` နဲ့ ဖန်တီးမယ်; store directory ကို မဖျက်ပါနဲ့
@@ -120,6 +125,11 @@ journalctl -u matrix-term-bot.service -f
 
 Log မှာ `E2EE enabled (store: ...)` နဲ့ `Matrix terminal bot online.` ပေါ်ရမယ်။
 `matrix-nio E2EE dependencies are missing` ပေါ်ရင် `/opt/matrix-term-bot/.venv` ထဲကို `requirements.txt` (e2e အပါ) install ပြန်လုပ်ပါ။
+
+**Troubleshooting — `Initial sync failed: SyncError: M_UNKNOWN_TOKEN Token is not active`:** ဒါက code/GUI update မဟုတ်ဘဲ token က server က ငြင်းပယ်နေတာပါ (expire/revoke/logout ဖြစ်ခြင်း)။
+1. `.env` ထဲက token ကို `whoami` နဲ့ စစ်ပါ; active မဖြစ်တော့ရင် Element မှာ bot account ကို login ပြန်ဝင်ပြီး token အသစ် (သို့) `MATRIX_REFRESH_TOKEN` အသစ် ယူပါ။
+2. `MATRIX_REFRESH_TOKEN` သုံးထားရင် token state file ကို မဖျက်ဘဲ `.env` ကို update လုပ်ပြီး GUI **Install / Update** နှိပ်ပါ။
+3. `device_id` ပြောင်းသွားရင် `MATRIX_DEVICE_ID` ကိုပါ update လုပ်ပါ။
 
 ## $\color{red}{\text{SAS Device Verification}}$
 
@@ -184,6 +194,8 @@ cd ~/Desktop/Git/matrix
 
 - Token ကို code ထဲ ဘယ်တော့မှ hardcode မလုပ်ပါနဲ့; `bot.env` ကို `root:root`, `600` ထားပါ။ `/etc/matrix-term-bot` ကို mode `700` ထားပါ။
 - `.env` ကို mode `600` ထားပါ; `.env` နဲ့ `bot.env` ကို git commit မလုပ်ပါနဲ့ — `.gitignore` ထဲမှာ ကာကွယ်ထားပါတယ်။
+- `MATRIX_REFRESH_TOKEN` နဲ့ token state (`MATRIX_TOKEN_STATE_PATH`, default `~/.local/share/matrix-term-bot/token.json`) ကို mode `600` ထားပြီး ဘယ်သူနဲ့မှ မမျှဝေပါနဲ့; access token/recovery key တွေကို Desktop ပေါ်မှာ plaintext ဖိုင်နဲ့ မသိမ်းပါနဲ့။
+- Token state file ကို မဖျက်ပါနဲ့ — rotated refresh token တွေ ပါတာမို့ ဖျက်ရင် နောက် restart မှာ refresh မလုပ်နိုင်တော့ပါဘူး; `.env` မှာ `MATRIX_REFRESH_TOKEN` အသစ်ထည့်ရင်တော့ cached state ကို အလိုအလျောက် reset လုပ်ပါတယ်။
 - `MATRIX_ACCESS_TOKEN`/`MATRIX_DEVICE_ID` ကို `/account/whoami` နဲ့ စစ်ပါ; `MATRIX_DEVICE_ID` မကိုက်ရင် E2EE keys upload နဲ့ verification မအလုပ်လုပ်ပါဘူး။
 - E2EE store (`MATRIX_STORE_PATH`, default `~/.local/share/matrix-term-bot/store`, mode `700`) မှာ Olm account, sessions နဲ့ verified-device state ရှိတာမို့ store directory ကို မဖျက်ပါနဲ့; ဖျက်ရင် device keys အသစ်ဖြစ်ပြီး verify/key sharing ပြန်လုပ်ရပါမယ်။
 - `MATRIX_ALLOWED_USER` နဲ့ `MATRIX_ALLOWED_ROOM` နှစ်ခုလုံး ကိုက်မှ command run ပါတယ်။

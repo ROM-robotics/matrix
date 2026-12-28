@@ -149,6 +149,8 @@ class BaseAsyncTest(unittest.IsolatedAsyncioTestCase):
                 "HOMESERVER",
                 "BOT_USER_ID",
                 "ACCESS_TOKEN",
+                "REFRESH_TOKEN",
+                "TOKEN_STATE_PATH",
                 "STORE_PATH",
                 "ALLOWED_USER_ID",
                 "ALLOWED_ROOM_ID",
@@ -168,6 +170,8 @@ class BaseAsyncTest(unittest.IsolatedAsyncioTestCase):
         mtb.HOMESERVER = "https://matrix.org"
         mtb.BOT_USER_ID = "@bot:server"
         mtb.ACCESS_TOKEN = "token"
+        mtb.REFRESH_TOKEN = ""
+        mtb.TOKEN_STATE_PATH = ""
         mtb.STORE_PATH = ""
         mtb.ALLOWED_USER_ID = "@owner:server"
         mtb.ALLOWED_ROOM_ID = "!room:server"
@@ -839,6 +843,292 @@ class VerificationSasTests(BaseAsyncTest):
         client2.olm = None
         mtb.register_verification_callbacks(client2)
         client2.add_to_device_callback.assert_not_called()
+
+
+class FakeRefreshResponse:
+    def __init__(self, status: int, payload: dict) -> None:
+        self.status = status
+        self._payload = payload
+        self.released = False
+
+    async def json(self, *args, **kwargs):
+        return self._payload
+
+    def release(self) -> None:
+        self.released = True
+
+
+class FakeRefreshClient:
+    def __init__(self, responses) -> None:
+        self.responses = list(responses)
+        self.calls: list[tuple[str, str, dict]] = []
+        self.access_token = ""
+
+    async def send(
+        self, method: str, path: str, data=None, headers=None, **kwargs
+    ):
+        payload = json.loads(data) if isinstance(data, str) else data
+        self.calls.append((method, path, payload))
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+class TokenRefreshTests(BaseAsyncTest):
+    def make_manager(
+        self,
+        client,
+        *,
+        access="env-access",
+        refresh="env-refresh",
+        state_path=None,
+        user_id=None,
+        device_id=None,
+    ):
+        return mtb.TokenManager(
+            client,
+            user_id=user_id or mtb.BOT_USER_ID,
+            device_id=device_id or "DEVICE",
+            access_token=access,
+            refresh_token=refresh,
+            state_path=state_path or (Path(self._tmpdir.name) / "token.json"),
+        )
+
+    async def test_initialize_refreshes_and_persists_rotated_token(self):
+        state = Path(self._tmpdir.name) / "state" / "token.json"
+        response = FakeRefreshResponse(
+            200,
+            {
+                "access_token": "access-2",
+                "refresh_token": "refresh-2",
+                "expires_in_ms": 600_000,
+            },
+        )
+        client = FakeRefreshClient([response])
+        manager = self.make_manager(client, state_path=state)
+        await manager.initialize()
+
+        self.assertEqual(client.access_token, "access-2")
+        self.assertEqual(manager.access_token, "access-2")
+        self.assertEqual(manager.refresh_token, "refresh-2")
+        self.assertEqual(
+            client.calls,
+            [
+                (
+                    "POST",
+                    "/_matrix/client/v3/refresh",
+                    {"refresh_token": "env-refresh"},
+                )
+            ],
+        )
+        self.assertTrue(response.released)
+        self.assertEqual(stat.S_IMODE(state.stat().st_mode), 0o600)
+        text = state.read_text(encoding="utf-8")
+        saved = json.loads(text)
+        self.assertEqual(saved["access_token"], "access-2")
+        self.assertEqual(saved["refresh_token"], "refresh-2")
+        self.assertEqual(saved["user_id"], mtb.BOT_USER_ID)
+        self.assertEqual(saved["device_id"], "DEVICE")
+        self.assertNotIn("env-refresh", text)
+
+        # Restarting with the same bootstrap token reuses the cached state
+        # instead of replaying the already-rotated env refresh token.
+        client2 = FakeRefreshClient([])
+        manager2 = self.make_manager(
+            client2, access="old-access", state_path=state
+        )
+        await manager2.initialize()
+        self.assertEqual(client2.calls, [])
+        self.assertEqual(manager2.access_token, "access-2")
+        self.assertEqual(manager2.refresh_token, "refresh-2")
+        self.assertEqual(client2.access_token, "access-2")
+
+    async def test_refresh_uses_latest_rotated_refresh_token(self):
+        client = FakeRefreshClient(
+            [
+                FakeRefreshResponse(
+                    200,
+                    {
+                        "access_token": "access-2",
+                        "refresh_token": "refresh-2",
+                        "expires_in_ms": 60_000,
+                    },
+                ),
+                FakeRefreshResponse(
+                    200,
+                    {
+                        "access_token": "access-3",
+                        "refresh_token": "refresh-3",
+                        "expires_in_ms": 60_000,
+                    },
+                ),
+            ]
+        )
+        manager = self.make_manager(
+            client, access="access-1", refresh="refresh-1"
+        )
+        await manager.refresh()
+        await manager.refresh()
+        self.assertEqual(
+            [call[2]["refresh_token"] for call in client.calls],
+            ["refresh-1", "refresh-2"],
+        )
+        self.assertEqual(manager.access_token, "access-3")
+        self.assertEqual(manager.refresh_token, "refresh-3")
+
+    async def test_refresh_failure_raises_and_keeps_previous_tokens(self):
+        state = Path(self._tmpdir.name) / "token.json"
+        client = FakeRefreshClient(
+            [
+                FakeRefreshResponse(
+                    401,
+                    {"errcode": "M_UNKNOWN_TOKEN", "error": "Token is not active"},
+                )
+            ]
+        )
+        manager = self.make_manager(
+            client, access="access-1", refresh="refresh-1", state_path=state
+        )
+        with self.assertRaises(mtb.TokenRefreshError) as ctx:
+            await manager.refresh()
+        self.assertIn("M_UNKNOWN_TOKEN", str(ctx.exception))
+        self.assertEqual(manager.access_token, "access-1")
+        self.assertEqual(manager.refresh_token, "refresh-1")
+        self.assertFalse(state.exists())
+
+    async def test_initialize_falls_back_to_existing_access_token(self):
+        client = FakeRefreshClient(
+            [
+                FakeRefreshResponse(
+                    500, {"errcode": "M_UNKNOWN", "error": "boom"}
+                )
+            ]
+        )
+        manager = self.make_manager(
+            client, access="legacy-access", refresh="bad-refresh"
+        )
+        await manager.initialize()
+        self.assertEqual(client.access_token, "legacy-access")
+        self.assertEqual(manager.refresh_token, "bad-refresh")
+
+    async def test_new_bootstrap_refresh_token_resets_cached_state(self):
+        state = Path(self._tmpdir.name) / "token.json"
+        first_client = FakeRefreshClient(
+            [
+                FakeRefreshResponse(
+                    200,
+                    {
+                        "access_token": "a1",
+                        "refresh_token": "r1",
+                        "expires_in_ms": 600_000,
+                    },
+                )
+            ]
+        )
+        first = self.make_manager(
+            first_client, access="x", refresh="boot-1", state_path=state
+        )
+        await first.initialize()
+
+        second_client = FakeRefreshClient(
+            [
+                FakeRefreshResponse(
+                    200,
+                    {
+                        "access_token": "a2",
+                        "refresh_token": "r2",
+                        "expires_in_ms": 600_000,
+                    },
+                )
+            ]
+        )
+        second = self.make_manager(
+            second_client, access="x", refresh="boot-2", state_path=state
+        )
+        await second.initialize()
+        self.assertEqual(
+            second_client.calls[0][2], {"refresh_token": "boot-2"}
+        )
+        self.assertEqual(second.access_token, "a2")
+        self.assertEqual(second.refresh_token, "r2")
+
+    async def test_state_for_other_device_is_ignored(self):
+        state = Path(self._tmpdir.name) / "token.json"
+        state.write_text(
+            json.dumps(
+                {
+                    "user_id": mtb.BOT_USER_ID,
+                    "device_id": "OTHER",
+                    "access_token": "stale-access",
+                    "refresh_token": "stale-refresh",
+                    "expires_at": time.time() + 9999,
+                }
+            ),
+            encoding="utf-8",
+        )
+        client = FakeRefreshClient(
+            [
+                FakeRefreshResponse(
+                    200,
+                    {
+                        "access_token": "fresh-access",
+                        "refresh_token": "fresh-refresh",
+                        "expires_in_ms": 60_000,
+                    },
+                )
+            ]
+        )
+        manager = self.make_manager(
+            client, access="env-access", refresh="env-refresh", state_path=state
+        )
+        await manager.initialize()
+        self.assertEqual(
+            client.calls[0][2], {"refresh_token": "env-refresh"}
+        )
+        self.assertEqual(manager.access_token, "fresh-access")
+
+    async def test_handle_unknown_token_skips_if_token_already_changed(self):
+        client = FakeRefreshClient([])
+        manager = self.make_manager(client, access="new-token")
+        self.assertTrue(await manager.handle_unknown_token("old-token"))
+        self.assertEqual(client.calls, [])
+
+    async def test_run_refresh_loop_refreshes_and_stops(self):
+        client = FakeRefreshClient(
+            [
+                FakeRefreshResponse(
+                    200,
+                    {
+                        "access_token": "loop-access",
+                        "refresh_token": "loop-refresh",
+                        "expires_in_ms": 60_000,
+                    },
+                )
+            ]
+        )
+        manager = self.make_manager(client)
+        with patch.object(
+            manager, "_next_refresh_delay", side_effect=[0.0, 60.0]
+        ):
+            task = asyncio.create_task(manager.run_refresh_loop())
+            await asyncio.sleep(0.05)
+            manager.stop()
+            await asyncio.wait_for(task, timeout=1.0)
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(manager.access_token, "loop-access")
+        self.assertEqual(client.access_token, "loop-access")
+
+    def test_validate_config_accepts_refresh_token_without_access_token(self):
+        with patch.object(mtb, "ACCESS_TOKEN", ""), patch.object(
+            mtb, "REFRESH_TOKEN", "refresh-token"
+        ):
+            mtb.validate_config()
+        with patch.object(mtb, "ACCESS_TOKEN", ""), patch.object(
+            mtb, "REFRESH_TOKEN", ""
+        ):
+            with self.assertRaises(SystemExit):
+                mtb.validate_config()
 
 
 if __name__ == "__main__":
