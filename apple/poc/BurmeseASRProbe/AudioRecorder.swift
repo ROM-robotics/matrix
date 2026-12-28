@@ -9,8 +9,14 @@ final class AudioRecorder {
 
     func requestPermission() async -> Bool {
         await withCheckedContinuation { continuation in
-            AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                continuation.resume(returning: granted)
+            if #available(iOS 17.0, *) {
+                AVAudioApplication.requestRecordPermission { granted in
+                    continuation.resume(returning: granted)
+                }
+            } else {
+                AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                    continuation.resume(returning: granted)
+                }
             }
         }
     }
@@ -34,6 +40,7 @@ final class AudioRecorder {
         ]
 
         let recorder = try AVAudioRecorder(url: url, settings: settings)
+        recorder.isMeteringEnabled = true
         recorder.prepareToRecord()
         guard recorder.record() else {
             throw ASRError.underlying("AVAudioRecorder could not start recording")
@@ -42,6 +49,17 @@ final class AudioRecorder {
         self.recorder = recorder
         self.lastRecordingURL = url
         return url
+    }
+
+    /// Normalized microphone level in 0...1 for the waveform display.
+    func currentLevel() -> Float {
+        guard let recorder, recorder.isRecording else { return 0 }
+        recorder.updateMeters()
+        let average = recorder.averagePower(forChannel: 0)
+        let peak = recorder.peakPower(forChannel: 0)
+        let db = max(average, peak - 6)
+        let minDB: Float = -60
+        return min(1, max(0, (db - minDB) / -minDB))
     }
 
     func stop() -> URL? {

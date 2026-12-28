@@ -642,24 +642,34 @@ def _resolve_dir(path: str, base: str) -> str:
 
 
 async def handle_ai_command(
-    arg: str, room_id: str, client: AsyncClient
+    arg: str,
+    room_id: str,
+    client: AsyncClient,
+    reply_to_event_id: str | None = None,
 ) -> None:
     global CURRENT_CWD, AI_AUTO, AI_MODEL_OVERRIDE, AI_AGENT_OVERRIDE
 
     low = arg.lower()
     cwd = CURRENT_CWD if os.path.isdir(CURRENT_CWD) else str(Path.home())
 
+    async def send_ai_reply(text: str) -> None:
+        # Reply to the user's !ai event so clients can identify and translate AI replies.
+        await send_text(
+            client,
+            room_id,
+            text,
+            reply_to_event_id=reply_to_event_id,
+        )
+
     if not arg or low in {"help", "-h", "--help"}:
-        await send_text(client, room_id, f"{AI_HELP_TEXT}\n\nCurrent folder: {cwd}")
+        await send_ai_reply(f"{AI_HELP_TEXT}\n\nCurrent folder: {cwd}")
         return
 
     if low == "status":
         lock = _get_lock("ai")
         state = "busy (running prompt)" if lock.locked() else "idle"
         session_id = AI_SESSIONS.get(cwd, "(none - next prompt starts new)")
-        await send_text(
-            client,
-            room_id,
+        await send_ai_reply(
             "\n".join(
                 [
                     f"Status: {state}",
@@ -678,10 +688,8 @@ async def handle_ai_command(
     if low == "new":
         AI_SESSIONS.pop(cwd, None)
         AI_SESSION_GEN[cwd] = AI_SESSION_GEN.get(cwd, 0) + 1
-        await send_text(
-            client,
-            room_id,
-            f"Next !ai prompt in {cwd} will start a new OpenCode session.",
+        await send_ai_reply(
+            f"Next !ai prompt in {cwd} will start a new OpenCode session."
         )
         return
 
@@ -692,7 +700,7 @@ async def handle_ai_command(
             if stopped
             else "No OpenCode prompt is currently running."
         )
-        await send_text(client, room_id, msg)
+        await send_ai_reply(msg)
         return
 
     if low in {"auto", "auto on", "auto off"}:
@@ -707,52 +715,46 @@ async def handle_ai_command(
             if AI_AUTO
             else "OFF - permission prompts are auto-rejected by opencode run"
         )
-        await send_text(client, room_id, f"Auto-approve (--auto): {detail}.")
+        await send_ai_reply(f"Auto-approve (--auto): {detail}.")
         return
 
     if arg.split(None, 1)[0].lower() == "cd":
         parts = arg.split(None, 1)
         if len(parts) == 1 or not parts[1].strip():
-            await send_text(client, room_id, f"Working directory: {cwd}")
+            await send_ai_reply(f"Working directory: {cwd}")
             return
         target = _resolve_dir(parts[1], cwd)
         if not os.path.isdir(target):
-            await send_text(client, room_id, f"Directory not found: {target}")
+            await send_ai_reply(f"Directory not found: {target}")
             return
         CURRENT_CWD = target
-        await send_text(
-            client,
-            room_id,
-            f"Working directory: {CURRENT_CWD} (session: {AI_SESSIONS.get(CURRENT_CWD, 'new')})",
+        await send_ai_reply(
+            f"Working directory: {CURRENT_CWD} (session: {AI_SESSIONS.get(CURRENT_CWD, 'new')})"
         )
         return
 
     if arg.split(None, 1)[0].lower() == "model":
         parts = arg.split(None, 1)
         if len(parts) == 1 or not parts[1].strip():
-            await send_text(
-                client,
-                room_id,
-                f"AI model: {AI_MODEL_OVERRIDE or '(opencode default)'}",
+            await send_ai_reply(
+                f"AI model: {AI_MODEL_OVERRIDE or '(opencode default)'}"
             )
             return
         value = parts[1].strip()
         AI_MODEL_OVERRIDE = "" if value.lower() == "default" else value
-        await send_text(
-            client,
-            room_id,
-            f"AI model set to: {AI_MODEL_OVERRIDE or '(opencode default)'}",
+        await send_ai_reply(
+            f"AI model set to: {AI_MODEL_OVERRIDE or '(opencode default)'}"
         )
         return
 
     if arg.split(None, 1)[0].lower() == "agent":
         parts = arg.split(None, 1)
         if len(parts) == 1 or not parts[1].strip():
-            await send_text(client, room_id, f"AI agent: {AI_AGENT_OVERRIDE}")
+            await send_ai_reply(f"AI agent: {AI_AGENT_OVERRIDE}")
             return
         value = parts[1].strip()
         AI_AGENT_OVERRIDE = AI_AGENT if value.lower() == "default" else value
-        await send_text(client, room_id, f"AI agent set to: {AI_AGENT_OVERRIDE}")
+        await send_ai_reply(f"AI agent set to: {AI_AGENT_OVERRIDE}")
         return
 
     # Regular prompt to OpenCode.
@@ -760,20 +762,16 @@ async def handle_ai_command(
     if os.sep in opencode_bin and not (
         os.path.isfile(opencode_bin) and os.access(opencode_bin, os.X_OK)
     ):
-        await send_text(
-            client,
-            room_id,
+        await send_ai_reply(
             f"OpenCode binary not found or not executable: {opencode_bin}\n"
-            "Set OPENCODE_BIN in bot.env.",
+            "Set OPENCODE_BIN in bot.env."
         )
         return
 
     lock = _get_lock("ai")
     if lock.locked():
-        await send_text(
-            client,
-            room_id,
-            "OpenCode is already running a prompt. Send !ai stop to cancel it, or wait for it to finish.",
+        await send_ai_reply(
+            "OpenCode is already running a prompt. Send !ai stop to cancel it, or wait for it to finish."
         )
         return
 
@@ -790,22 +788,33 @@ async def handle_ai_command(
         except Exception as exc:
             LOGGER.exception("OpenCode run failed")
             reply = f"Error running OpenCode: {exc}"
-        await send_text(client, room_id, reply)
+        await send_ai_reply(reply)
 
 
-async def send_text(client: AsyncClient, room_id: str, text: str) -> None:
+async def send_text(
+    client: AsyncClient,
+    room_id: str,
+    text: str,
+    *,
+    reply_to_event_id: str | None = None,
+) -> None:
     text = text or "(no output)"
     for i in range(0, len(text), CHUNK_SIZE):
         part = text[i : i + CHUNK_SIZE]
+        content = {
+            "msgtype": "m.text",
+            "body": part,
+            "format": "org.matrix.custom.html",
+            "formatted_body": f"<pre><code>{html.escape(part)}</code></pre>",
+        }
+        if reply_to_event_id:
+            content["m.relates_to"] = {
+                "m.in_reply_to": {"event_id": reply_to_event_id}
+            }
         await client.room_send(
             room_id=room_id,
             message_type="m.room.message",
-            content={
-                "msgtype": "m.text",
-                "body": part,
-                "format": "org.matrix.custom.html",
-                "formatted_body": f"<pre><code>{html.escape(part)}</code></pre>",
-            },
+            content=content,
             ignore_unverified_devices=True,
         )
 
@@ -1269,7 +1278,12 @@ async def on_message(
 
     if stripped == AI_CMD or stripped.startswith(AI_CMD + " ") or stripped.startswith(AI_CMD + "\n"):
         arg = stripped[len(AI_CMD) :].strip()
-        await handle_ai_command(arg, room.room_id, client)
+        await handle_ai_command(
+            arg,
+            room.room_id,
+            client,
+            reply_to_event_id=getattr(event, "event_id", None),
+        )
         return
 
     if not stripped.startswith(CMD_PREFIX):

@@ -3,6 +3,7 @@ import Speech
 
 final class AppleSpeechEngine: BurmeseASRService, @unchecked Sendable {
     let kind: ASREngineKind = .appleSpeech
+    private(set) var lastComputeReport: ComputeReport?
 
     private let localeIdentifier: String
     private var recognizer: SFSpeechRecognizer?
@@ -10,7 +11,7 @@ final class AppleSpeechEngine: BurmeseASRService, @unchecked Sendable {
     private var cancelled = false
     private let stateLock = NSLock()
 
-    init(localeIdentifier: String = "my-MM") {
+    init(localeIdentifier: String = "en-US") {
         self.localeIdentifier = localeIdentifier
     }
 
@@ -45,7 +46,12 @@ final class AppleSpeechEngine: BurmeseASRService, @unchecked Sendable {
             throw ASRError.recognizerUnavailable
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
+        let start = ComputeUsageMonitor.sample()
+        let signpostID = ComputeUsageMonitor.signposter.makeSignpostID()
+        let interval = ComputeUsageMonitor.signposter.beginInterval("AppleSpeechTranscribe", id: signpostID, "engine")
+        defer { ComputeUsageMonitor.signposter.endInterval("AppleSpeechTranscribe", interval) }
+
+        let text: String = try await withCheckedThrowingContinuation { continuation in
             let request = SFSpeechURLRecognitionRequest(url: audioURL)
             request.requiresOnDeviceRecognition = true
             request.shouldReportPartialResults = false
@@ -75,6 +81,26 @@ final class AppleSpeechEngine: BurmeseASRService, @unchecked Sendable {
                 resumeOnce.resume(throwing: ASRError.cancelled)
             }
         }
+
+        let end = ComputeUsageMonitor.sample()
+        let report = ComputeReport(
+            engine: "Apple Speech",
+            model: "en-US on-device",
+            modelSource: "iOS Speech framework",
+            computeUnits: "Apple on-device speech recognizer",
+            cpuPercent: ComputeUsageMonitor.cpuPercent(from: start, to: end),
+            peakMemoryMB: max(start.memoryMB, end.memoryMB),
+            wallSeconds: end.wall.timeIntervalSince(start.wall),
+            encodingSeconds: nil,
+            decodingSeconds: nil,
+            fullPipelineSeconds: nil,
+            realTimeFactor: nil,
+            tokensPerSecond: nil
+        )
+        lastComputeReport = report
+        ComputeUsageMonitor.log(report)
+
+        return text
     }
 
     func cancel() {

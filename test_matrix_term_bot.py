@@ -42,9 +42,17 @@ class FakeClient:
         return [c["body"] for _, _, c in self.sent]
 
 
-def make_event(body: str, sender: str = "@owner:server", ts: int = 2_000_000, room: str | None = None):
+def make_event(
+    body: str,
+    sender: str = "@owner:server",
+    ts: int = 2_000_000,
+    room: str | None = None,
+    event_id: str = "$evt",
+):
     room_obj = SimpleNamespace(room_id=room or mtb.ALLOWED_ROOM_ID)
-    ev = SimpleNamespace(sender=sender, body=body, server_timestamp=ts)
+    ev = SimpleNamespace(
+        sender=sender, body=body, server_timestamp=ts, event_id=event_id
+    )
     return room_obj, ev
 
 
@@ -248,6 +256,18 @@ class ConfigAndFormattingTests(BaseAsyncTest):
             self.assertLessEqual(len(part), mtb.CHUNK_SIZE)
             self.assertEqual(
                 content["formatted_body"], f"<pre><code>{html.escape(part)}</code></pre>"
+            )
+            self.assertNotIn("m.relates_to", content)
+
+    async def test_send_text_reply_relation_on_every_chunk(self):
+        client = FakeClient()
+        await mtb.send_text(
+            client, "!room:server", "x" * (mtb.CHUNK_SIZE + 10), reply_to_event_id="$req"
+        )
+        self.assertGreater(len(client.sent), 1)
+        for _, _, content in client.sent:
+            self.assertEqual(
+                content["m.relates_to"], {"m.in_reply_to": {"event_id": "$req"}}
             )
 
     def test_build_ai_argv_no_flag_injection(self):
@@ -464,6 +484,10 @@ class AiCommandFlowTests(BaseAsyncTest):
             self.assertIn("Answer 1", client.bodies[-1])
             self.assertTrue(all("[opencode]" not in b for b in client.bodies))
             self.assertIn("&lt;b&gt;", client.sent[-1][2]["formatted_body"])
+            self.assertEqual(
+                client.sent[-1][2]["m.relates_to"],
+                {"m.in_reply_to": {"event_id": ev.event_id}},
+            )
 
         self.assertEqual(mtb.AI_SESSIONS[self._tmpdir.name], "ses_abc")
 

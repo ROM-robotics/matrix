@@ -1,6 +1,6 @@
 # $\color{#00c853}{\text{Mac ပေါ်တွင် Xcode 26 ထည့်သွင်းပြီး Burmese ASR Probe ကို iPhone ပေါ်သို့ Install လုပ်ခြင်း}}$
 
-ဒီစာရွက်စာတမ်းမှာ `apple/poc/BurmeseASRProbe/` က SwiftUI POC code ကို Mac ပေါ်မှာ Xcode 26 နဲ့ build/sign လုပ်ပြီး iPhone 17 Pro Max ပေါ်သို့ install လုပ်သည်အထိ အဆင့်လိုက် ဖော်ပြထားပါတယ်။
+ဒီစာရွက်စာတမ်းမှာ `apple/poc/BurmeseASRProbe/` က SwiftUI POC အတွက် ပြင်ဆင်ပြီးသား `BurmeseASRProbe.xcodeproj` ကို Mac ပေါ်မှာ Xcode 26 နဲ့ build/sign လုပ်ပြီး iPhone 17 Pro Max ပေါ်သို့ install လုပ်သည်အထိ အဆင့်လိုက် ဖော်ပြထားပါတယ်။ Xcode project အသစ် ကိုယ်တိုင်ဖန်တီးစရာ မလိုပါဘူး။
 
 ## $\color{red}{\text{လိုအပ်ချက်များ}}$
 
@@ -11,8 +11,8 @@
 | Xcode | Xcode 26 | App Store သို့မဟုတ် Apple Developer download |
 | iPhone | iPhone 17 Pro Max, iOS 26 | USB-C data cable နဲ့ Mac ချိတ်ရမယ် |
 | Apple ID | Apple ID + 2FA | Free Personal Team ဖြင့် install လုပ်နိုင်တယ်; ၇ ရက်ခံတယ် |
-| Disk | အနည်းဆုံး GB 30–50 လွတ်လပ်စွာ | Xcode, iOS platform, WhisperKit model အတွက် |
-| Network | Internet လိုတယ် | Xcode download, SPM package, WhisperKit model ပထမအကြိမ် download အတွက် |
+| Disk | အနည်းဆုံး GB 30–50 လွတ်လပ်စွာ | Xcode နှင့် iOS platform အတွက် |
+| Network | Cloud model စမ်းရင် Internet လိုတယ် | Xcode download; Gemini/OpenAI/OpenCode API request အတွက် |
 
 ## $\color{red}{\text{Build နှင့် Install လုပ်ငန်းစဉ် Diagram}}$
 
@@ -24,11 +24,7 @@ flowchart TD
     GetXcode["Install Xcode 26<br/>App Store or Apple Developer"]:::green
     FirstLaunch["xcode-select + license accept<br/>runFirstLaunch + Apple ID sign in"]:::green
     Repo["Copy or clone repo<br/>~/Desktop/Git/matrix"]:::gray
-    NewProject["Create iOS App project<br/>BurmeseASRProbe SwiftUI"]:::green
-    AddCode["Delete template files<br/>add POC Swift files"]:::green
-    InfoKeys["Add Info.plist privacy keys<br/>microphone + speech"]:::gray
-    Whisper{"WhisperKit fallback<br/>needed?"}:::gray
-    AddSPM["Add Swift Package<br/>argmax-oss-swift WhisperKit"]:::green
+    OpenProject["Open BurmeseASRProbe.xcodeproj<br/>ready-made Xcode project"]:::green
     Sign["Signing and Capabilities<br/>Personal Team + bundle id"]:::green
     Connect["Connect iPhone via USB-C<br/>Trust This Computer"]:::green
     DevMode{"Developer Mode enabled?"}:::gray
@@ -38,16 +34,14 @@ flowchart TD
     Trust{"Untrusted Developer<br/>prompt?"}:::gray
     TrustCert["Settings > General > VPN and Device Management<br/>Developer App > Trust"]:::green
     Permissions["Allow Microphone<br/>Allow Speech Recognition"]:::green
-    Test["Record Burmese sample<br/>Stop and Transcribe"]:::green
+    Test["Record sample<br/>Stop and Transcribe"]:::green
     Show["Editable transcript preview<br/>Latency and engine shown"]:::green
     Fail["Read error message<br/>apply troubleshooting"]:::red
 
     Start --> MacOS --> Xcode
     Xcode -->|"no"| GetXcode --> FirstLaunch
     Xcode -->|"yes"| FirstLaunch
-    FirstLaunch --> Repo --> NewProject --> AddCode --> InfoKeys --> Whisper
-    Whisper -->|"yes"| AddSPM --> Sign
-    Whisper -->|"no"| Sign
+    FirstLaunch --> Repo --> OpenProject --> Sign
     Sign --> Connect --> DevMode
     DevMode -->|"no"| EnableDev --> Select
     DevMode -->|"yes"| Select
@@ -144,105 +138,75 @@ ls -la apple/poc/BurmeseASRProbe
 
 အောက်ပါ file များ ရှိရမယ်:
 
+- `BurmeseASRProbe.xcodeproj` (နဲ့ `xcshareddata/xcschemes/BurmeseASRProbe.xcscheme`)
 - `BurmeseASRProbeApp.swift`
 - `ContentView.swift`
 - `VoiceInputController.swift`
 - `AudioRecorder.swift`
 - `BurmeseASRService.swift`
 - `AppleSpeechEngine.swift`
-- `WhisperKitEngine.swift`
+- `GeminiEngine.swift`
+- `OpenAITranscriptionEngine.swift`
+- `CloudKeyStore.swift`
+- `ComputeUsageMonitor.swift`
 - `TranscriptPostProcessor.swift`
 - `Info.plist`
 
-## $\color{red}{\text{အဆင့် ၃ — Xcode Project ဖန်တီးခြင်း}}$
+## $\color{red}{\text{အဆင့် ၃ — Xcode Project ဖွင့်ခြင်းနှင့် စစ်ဆေးခြင်း}}$
 
-### $\color{cyan}{\text{၃.၁ Project အသစ်ဖန်တီးခြင်း}}$
+### $\color{cyan}{\text{၃.၁ Project ဖွင့်ခြင်း}}$
 
-1. Xcode ဖွင့်ပါ
-2. **File** > **New** > **Project…** ကို ရွေးပါ
-3. **iOS** tab အောက်က **App** ကို ရွေးပြီး **Next** နှိပ်ပါ
-4. အောက်ပါအတိုင်း ဖြည့်ပါ:
+`BurmeseASRProbe.xcodeproj` က Swift source ၁၁ ခု၊ `Info.plist` နဲ့ shared scheme အားလုံး ပါပြီးသားဖြစ်တယ်။ Project အသစ်ဖန်တီးရန်၊ SPM package ထည့်ရန် သို့မဟုတ် file တွေ drag ထည့်ရန် မလိုပါ။
 
-| Field | Value |
+Terminal ကနေ ဖွင့်ချင်ရင်:
+
+```bash
+cd ~/Desktop/Git/matrix
+open apple/poc/BurmeseASRProbe/BurmeseASRProbe.xcodeproj
+```
+
+သို့မဟုတ် Xcode > **File** > **Open…** ကနေ အထက်ပါ `.xcodeproj` ကို ရွေးပါ။
+
+Project ထဲမှာ ကြိုသတ်ထားတာများ:
+
+| Setting | Value |
 | --- | --- |
-| Product Name | `BurmeseASRProbe` |
-| Team | `None` (နောက်မှ Signing မှာ ရွေးမယ်) |
-| Organization Identifier | `com.yourname` စသဖြင့် သင့်ရဲ့ unique identifier |
-| Interface | `SwiftUI` |
-| Language | `Swift` |
-| Testing System | `None` သို့မဟုတ် default ထားပါ |
-| Storage | `None` |
-| Include Tests | လိုအပ်မှသာ check ပါ |
+| Minimum Deployments | `iOS 17.0` (iPhone 17 Pro Max / iOS 26 မှာ အဆင်ပြေ) |
+| Supported Destinations | `iPhone` |
+| Swift Language Version | `Swift 5` |
+| Info.plist File | `Info.plist` (`GENERATE_INFOPLIST_FILE = NO`) |
+| Bundle Identifier | `com.mrrobot.burmeseasrprobe2026` (unique ဖြစ်အောင် ပြောင်းနိုင်တယ်) |
+| Signing | `Automatic`, Team ကို ကိုယ်တိုင်ရွေးရမယ် |
 
-5. **Next** နှိပ်ပါ
-6. Save location ကို **အသစ်ဖြစ်တဲ့ folder** ရွေးပါ — ဥပမာ `~/Desktop/Git/matrix/apple/BurmeseASRProbe/`
-   - ရှိပြီးသား `apple/poc/BurmeseASRProbe/` source folder နဲ့ မတိုက်မိစေရန် သီးသန့် folder သုံးပါ
-7. **Create** နှိပ်ပါ
-
-### $\color{cyan}{\text{၃.၂ Template File များဖယ်ခြင်းနှင့် POC Code ထည့်ခြင်း}}$
-
-Xcode က project အသစ်ဖန်တီးတဲ့အခါ `BurmeseASRProbeApp.swift` နဲ့ `ContentView.swift` ကို အလိုအလျောက် ဖန်တီးပေးတယ်။ ငါတို့ရဲ့ file တွေနဲ့ နာမည်တူတာကြောင့် duplicate symbol error ဖြစ်နိုင်တယ်။
-
-1. Project navigator ထဲက template **`BurmeseASRProbeApp.swift`** နဲ့ **`ContentView.swift`** ကို ရွေးပြီး **Delete** လုပ်ပါ (Move to Trash)
-2. Finder မှာ `~/Desktop/Git/matrix/apple/poc/BurmeseASRProbe/` ကို ဖွင့်ပါ
-3. အောက်ပါ `.swift` ဖိုင်များကို Xcode project navigator ထဲ drag လုပ်ထည့်ပါ:
-   - `BurmeseASRProbeApp.swift`
-   - `ContentView.swift`
-   - `VoiceInputController.swift`
-   - `AudioRecorder.swift`
-   - `BurmeseASRService.swift`
-   - `AppleSpeechEngine.swift`
-   - `WhisperKitEngine.swift`
-   - `TranscriptPostProcessor.swift`
-4. Drag dialog မှာ အောက်ပါအတိုင်း ရွေးပါ:
-   - **Copy items if needed** — check လုပ်ပါ
-   - **Added folders** — `Create groups` ရွေးပါ
-   - **Add to targets** — `BurmeseASRProbe` ကို check လုပ်ပါ
-5. `Info.plist` ကို project navigator ထဲ **မထည့်ပါနဲ့** — သူ့ရဲ့ privacy key တွေကို အောက်က ၃.၄ မှာ Info tab ကနေ ထည့်မယ်
-
-### $\color{cyan}{\text{၃.၃ Project Settings စစ်ဆေးခြင်း}}$
+### $\color{cyan}{\text{၃.၂ Project Settings စစ်ဆေးခြင်း}}$
 
 1. Project navigator ရဲ့ ထိပ်ဆုံးက **BurmeseASRProbe** project ကို ရွေးပါ
 2. **TARGETS** အောက်က **BurmeseASRProbe** ကို ရွေးပါ
-3. **General** tab မှာ:
-   - **Minimum Deployments** ကို **iOS 17.0** သို့မဟုတ် **iOS 26.0** ရွေးပါ (iPhone 17 Pro Max က iOS 26 ဖြစ်တာကြောင့် 26.0 ရွေးလည်းရတယ်; ပိုကျယ်ကျယ်စမ်းချင်ရင် 17.0 ရွေးပါ)
-   - **Supported Destinations** မှာ **iPhone** ပါရမယ်
-4. **Build Settings** tab မှာ **Swift Language Version** ကို default အတိုင်းထားပါ (Swift 5/6 mode နှစ်ခုလုံးအတွက် code ရေးထားပါတယ်)
+3. **General** tab မှာ **Minimum Deployments** `iOS 17.0` နဲ့ **Supported Destinations** မှာ **iPhone** ပါနေကြောင်း စစ်ပါ (iPhone 17 Pro Max အတွက် `iOS 26.0` တိုးပြောင်းလည်းရတယ်)
+4. **Build Settings** tab မှာ **Swift Language Version** က `Swift 5` ဖြစ်နေကြောင်း စစ်ပါ
 
-### $\color{cyan}{\text{၃.၄ Info.plist Privacy Key များထည့်ခြင်း}}$
+### $\color{cyan}{\text{၃.၃ Info.plist Privacy Key များစစ်ဆေးခြင်း}}$
 
-Microphone နဲ့ Speech Recognition အသုံးပြုမှုအတွက် key နှစ်ခု မဖြစ်မနေလိုတယ်။
+Microphone နဲ့ Apple Speech အတွက် လိုအပ်တဲ့ key နှစ်ခုက `Info.plist` ထဲမှာ ပါပြီးသားဖြစ်တယ်။ ထပ်ထည့်စရာ မလိုပါ:
 
-1. Target **BurmeseASRProbe** ကို ရွေးပါ
-2. **Info** tab ကို ဖွင့်ပါ
-3. **Custom iOS Target Properties** စာရင်းထဲက item တစ်ခုခုပေါ် right-click လုပ်ပြီး **Add Row** ရွေးပါ
-4. အောက်ပါ key နှစ်ခု ထည့်ပါ:
+| Key | Value |
+| --- | --- |
+| `NSMicrophoneUsageDescription` | `Records speech for transcription with Apple Speech, Gemini, OpenAI, or OpenCode cloud.` |
+| `NSSpeechRecognitionUsageDescription` | `Transcribes recorded English speech on device using Apple Speech.` |
 
-| Key | Type | Value |
-| --- | --- | --- |
-| `Privacy - Microphone Usage Description` | String | `Records Burmese speech locally on device for transcription.` |
-| `Privacy - Speech Recognition Usage Description` | String | `Transcribes recorded Burmese speech on device using Apple Speech.` |
+စာသားပြင်ချင်ရင် `apple/poc/BurmeseASRProbe/Info.plist` ကို တိုက်ရိုက်ပြင်နိုင်ပါတယ်။
 
-`Info.plist` ဖိုင်ကို တိုက်ရိုက်သုံးချင်ရင် Target > **Build Settings** > **Info.plist File** မှာ `BurmeseASRProbe/Info.plist` ကို ထည့်ပြီး **Generate Info.plist File** ကို **No** လုပ်ပါ။ ဒါပေမဲ့ Xcode project အသစ်အတွက် Info tab ကနေ key ထည့်တာက ပိုရိုးရှင်းပါတယ်။
+### $\color{cyan}{\text{၃.၄ Model ၄ မျိုးနှင့် Cloud API Keys စစ်ဆေးခြင်း}}$
 
-### $\color{cyan}{\text{၃.၅ WhisperKit Swift Package ထည့်ခြင်း — ရွေးချယ်နိုင်သော Fallback}}$
+App မှာ model **၄ မျိုး** ရွေးနိုင်ပါတယ် — **Apple Speech (EN, on-device)**, **Gemini Transcribe 1** (cloud free tier), **OpenAI Transcribe** (cloud `gpt-transcribe`) နှင့် **OpenCode Transcribe** (cloud `gpt-transcribe`)။ Local Whisper/CoreML model နှင့် SPM package မလိုပါ။
 
-Apple Speech ပဲ စမ်းမယ်ဆိုရင် ဒီအဆင့်ကို ကျော်လို့ရတယ်။ WhisperKit fallback ပါ စမ်းချင်ရင်:
+Cloud model ၃ မျိုးအတွက် API key များကို app UI ထဲမှာ ထည့်ပြီး **Save** လုပ်ရပါမယ် (iOS Keychain မှာ သီးသန့်သိမ်းတယ်; source code/Git ထဲ မထည့်ရ):
 
-1. Xcode menu > **File** > **Add Package Dependencies…** ကို ဖွင့်ပါ
-2. ညာဘက် search box မှာ အောက်ပါ URL ကို paste လုပ်ပါ:
+- Gemini — [Google AI Studio API key](https://aistudio.google.com/apikey)
+- OpenAI — [OpenAI API keys](https://platform.openai.com/api-keys)
+- OpenCode — [OpenCode Console](https://opencode.ai/console) API key (`oc_sk_...`)
 
-```text
-https://github.com/argmaxinc/argmax-oss-swift
-```
-
-3. Dependency Rule ကို **Up to Next Major Version** ရွေးပြီး version ကို `0.9.0` သို့မဟုတ် လက်ရှိ stable version ထည့်ပါ
-4. **Add Package** နှိပ်ပါ
-5. Product ရွေးတဲ့အဆင့်မှာ **WhisperKit** ကို ရွေးပြီး **Add to Target** မှာ `BurmeseASRProbe` ရွေးပါ
-6. **Add Package** နှိပ်ပါ
-7. Package resolve ပြီးသည်အထိ စောင့်ပါ
-
-ပထမအကြိမ် WhisperKit ကို run တဲ့အခါ `large-v3-v20240930_626MB` model ကို HuggingFace ကနေ download လုပ်မယ်။ Wi-Fi နဲ့ ချိတ်ထားပြီး app ကို foreground မှာ ထားပါ။ Model download မလုပ်ချင်ရင် Apple Speech ကိုပဲ သုံးပါ။
+Model flow အသေးစိတ်ကို [03_asr_models_and_flow.md](03_asr_models_and_flow.md) မှာ ရေးထားပါတယ်။
 
 ## $\color{red}{\text{အဆင့် ၄ — Apple ID Signing ပြင်ဆင်ခြင်း}}$
 
@@ -259,7 +223,7 @@ https://github.com/argmaxinc/argmax-oss-swift
 3. **Signing & Capabilities** tab ကို ဖွင့်ပါ
 4. **Automatically manage signing** ကို check လုပ်ပါ
 5. **Team** dropdown မှာ **Personal Team (သင့်နာမည်)** ကို ရွေးပါ
-6. **Bundle Identifier** ကို unique ဖြစ်အောင် ပြင်ပါ — ဥပမာ `com.yourname.burmeseasrprobe2026`
+6. **Bundle Identifier** ကို unique ဖြစ်အောင် ပြင်ပါ — project ထဲမှာ ကြိုတင်ထားတာက `com.mrrobot.burmeseasrprobe2026` ဖြစ်လို့ သင့်အတွက် မသင့်တော်ရင် ဥပမာ `com.yourname.burmeseasrprobe2026` ပြောင်းပါ
    - `com.yourname` နေရာမှာ သင့် Apple ID/အမည်နဲ့ ကိုက်တဲ့ unique string ထည့်ပါ
    - တစ်ခြားသူသုံးထားတဲ့ bundle id ဖြစ်ရင် Apple register လုပ်လို့မရဘဲ error တက်နိုင်တယ်
 7. **Failed to register bundle identifier** error တက်ရင် bundle id ကို နောက်ထပ် unique ဖြစ်အောင်ပြောင်းပြီး ပြန် build ကြည့်ပါ
@@ -278,7 +242,9 @@ Free Personal Team နဲ့ build/sign လုပ်ရင်:
 1. iPhone 17 Pro Max ကို data transfer ရတဲ့ USB-C cable နဲ့ Mac မှာ ချိတ်ပါ (charge-only cable မသုံးပါနဲ့)
 2. iPhone ကို unlock လုပ်ပါ
 3. iPhone ပေါ်မှာ **Trust This Computer?** မေးရင် **Trust** နှိပ်ပြီး passcode ထည့်ပါ
-4. Mac ပေါ်မှာ Xcode > **Window** > **Devices and Simulators** ကို ဖွင့်ပါ
+4. Mac ပေါ်မှာ device စာရင်းကို ဖွင့်ပါ:
+   - **Xcode 26:** Xcode > **Window** > **Devices and Simulators**
+   - **Xcode 27:** Xcode > **Open Developer Tool** > **Device Hub** (သို့မဟုတ် run destination ထဲက **Manage Devices…**, သို့မဟုတ် Terminal ကနေ `open -a DeviceHub`)
 5. ဘယ်ဘက်စာရင်းမှာ **iPhone 17 Pro Max** ပေါ်လာရမယ်
    - မပေါ်ရင် cable အသစ်စမ်း၊ iPhone unlock လုပ်ထားကြောင်းစစ်၊ Mac ကို trust လုပ်ထားကြောင်းစစ်ပါ
    - ပထမဆုံးအကြိမ် ချိတ်တဲ့အခါ Mac မှာ “Allow accessory to connect?” မေးရင် **Allow** နှိပ်ပါ
@@ -293,13 +259,13 @@ Free Personal Team နဲ့ build/sign လုပ်ရင်:
 Developer Mode menu မပေါ်သေးရင်:
 
 - Xcode မှာ iPhone ကို device အဖြစ် ရွေးပြီး **Cmd+R** ကို တစ်ချက်နှိပ်ကြည့်ပါ — iPhone ကို developer device အဖြစ် register လုပ်ပြီး menu ပေါ်လာနိုင်တယ်
-- ဒါမှမဟုတ် Xcode > **Window** > **Devices and Simulators** မှာ iPhone ကို ရွေးပြီး trust/refresh လုပ်ပါ
+- ဒါမှမဟုတ် **Devices and Simulators** (Xcode 26) / **Device Hub** (Xcode 27) မှာ iPhone ကို ရွေးပြီး trust/refresh လုပ်ပါ
 
 ### $\color{cyan}{\text{၅.၃ Run Destination ရွေးခြင်း}}$
 
 1. Xcode toolbar ရဲ့ အပေါ်ဘက် scheme/destination selector ကို click လုပ်ပါ
 2. Simulator မဟုတ်ဘဲ **iPhone 17 Pro Max** ကို ရွေးပါ
-3. မပေါ်ရင် **Window** > **Devices and Simulators** မှာ iPhone ချိတ်ထားကြောင်း ပြန်စစ်ပါ
+3. မပေါ်ရင် **Window > Devices and Simulators** (Xcode 26) သို့မဟုတ် **Xcode > Open Developer Tool > Device Hub** (Xcode 27) မှာ iPhone ချိတ်ထားကြောင်း ပြန်စစ်ပါ
 
 ## $\color{red}{\text{အဆင့် ၆ — Build ခြင်းနှင့် iPhone ပေါ်သို့ Install လုပ်ခြင်း}}$
 
@@ -321,7 +287,8 @@ App ကို launch လုပ်တဲ့အခါ အောက်ပါ prompt
    - **Trust “Apple Development: …”** > **Trust** နှိပ်ပါ
    - Home screen ကနေ **BurmeseASRProbe** ကို ပြန်ဖွင့်ပါ
 2. **“Allow BurmeseASRProbe to access the microphone?”** မေးရင် **Allow** နှိပ်ပါ
-3. **“Allow BurmeseASRProbe to access speech recognition?”** မေးရင် **Allow** နှိပ်ပါ
+3. Apple Speech model ရွေးပြီး ပထမဆုံး transcribe လုပ်ချိန်မှာ **“Allow BurmeseASRProbe to access speech recognition?”** မေးရင် **Allow** နှိပ်ပါ
+4. Gemini cloud model အတွက် API key ကို app UI ထဲမှာ ထည့်ပြီး Save လုပ်ပါ (Keychain မှာ သိမ်းမယ်)
 
 ### $\color{cyan}{\text{၆.၃ Command Line ကနေ Device/Project စစ်ချင်ရင်}}$
 
@@ -334,38 +301,62 @@ xcrun devicectl list devices
 
 `xcrun devicectl list devices` မှာ iPhone 17 Pro Max ရဲ့ identifier နဲ့ connected status ပေါ်ရမယ်။ Build/install ကို Xcode GUI ကနေ လုပ်တာက signing အတွက် ပိုလွယ်ကူပါတယ်။
 
+Command line ကနေ build စစ်ချင်ရင် (signing မလိုတဲ့ simulator build):
+
+```bash
+cd ~/Desktop/Git/matrix
+xcodebuild -project apple/poc/BurmeseASRProbe/BurmeseASRProbe.xcodeproj \
+  -scheme BurmeseASRProbe -sdk iphonesimulator -configuration Debug build
+```
+
+Device SDK အတွက် compile စစ်ချင်ရင် (signing မလုပ်ဘဲ):
+
+```bash
+cd ~/Desktop/Git/matrix
+xcodebuild -project apple/poc/BurmeseASRProbe/BurmeseASRProbe.xcodeproj \
+  -scheme BurmeseASRProbe -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO build
+```
+
+`xcodebuild: error: tool 'xcodebuild' requires Xcode` ဆိုရင် အဆင့် ၁.၃ အတိုင်း `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` run ပါ။
+
 ## $\color{red}{\text{အဆင့် ၇ — App ကို စမ်းသပ်ခြင်း}}$
 
-### $\color{cyan}{\text{၇.၁ Apple Speech Engine စမ်းခြင်း}}$
+### $\color{cyan}{\text{၇.၁ Apple Speech Engine စမ်းခြင်း (English သီးသန့်)}}$
 
-1. App ဖွင့်ပြီး engine picker မှာ **Apple Speech** ရွေးထားကြောင်းစစ်ပါ
-2. **Start Recording** နှိပ်ပါ
-3. ဗမာလို စကားတစ်ကြောင်း ပြောပါ (ဥပမာ “မင်္ဂလာပါ၊ ဒီနေ့ ရာသီဥတု ကောင်းတယ်”)
-4. **Stop & Transcribe** နှိပ်ပါ
+1. App ဖွင့်ပြီး **Model** menu မှာ **`Apple Speech (EN) · on-device`** ရွေးပါ (`en-US`)
+2. **Record** နှိပ်ပါ — Apple Speech အတွက် model load မလိုပါ (ပထမဆုံး transcribe လုပ်ချိန်မှာ Speech Recognition permission တောင်းမယ်)
+3. **အင်္ဂလိပ်လို** စကားတစ်ကြောင်း ပြောပါ (ဥပမာ “Hello, this is a speech recognition test.”)
+4. **Stop** နှိပ်ပါ
 5. Transcript က TextEditor ထဲမှာ ပေါ်လာရမယ်; အောက်မှာ latency နဲ့ engine ပြမယ်
 6. Transcript ကို edit လုပ်လို့ရမယ်; **Copy** နဲ့ clipboard ကို copy လုပ်နိုင်တယ်
 
 Error တွေ့ရင်:
 
-- `On-device Burmese speech recognition is not supported on this device.` — Apple Speech on-device support မရှိဘူး; **WhisperKit** ကို ပြောင်းစမ်းပါ
+- `English on-device speech recognizer (en-US) is not available on this device` — ဒီ device မှာ `en-US` on-device asset မရသေးဘူး; **Gemini/OpenAI/OpenCode** cloud model ကို ရွေးပါ
 - `Speech recognition permission denied` — iPhone Settings > Privacy & Security > Speech Recognition > BurmeseASRProbe ကို enable လုပ်ပါ
 - `Microphone permission denied` — iPhone Settings > Privacy & Security > Microphone > BurmeseASRProbe ကို enable လုပ်ပါ
 
-### $\color{cyan}{\text{၇.၂ WhisperKit Engine စမ်းခြင်း}}$
+### $\color{cyan}{\text{၇.၂ Cloud Models စမ်းခြင်း (Gemini / OpenAI / OpenCode)}}$
 
-1. Engine picker မှာ **WhisperKit** ရွေးပါ
-2. **Start Recording** > ဗမာလိုပြော > **Stop & Transcribe** နှိပ်ပါ
-3. ပထမအကြိမ်ဆိုရင် model download လုပ်တဲ့အတွက် အချိန်ကြာနိုင်တယ်; Wi-Fi နဲ့ internet ရှိရမယ်
-4. Model download ပြီးရင် transcript ပေါ်လာရမယ်
-
-WhisperKit package မထည့်ထားရင် `WhisperKit package is not linked` error ပြမယ်; အဲဒီအခါ ၃.၅ အတိုင်း package ထည့်ပါ။
+1. **Model** menu မှာ လိုချင်တဲ့ cloud model ကို ရွေးပါ — `Gemini Transcribe 1 · cloud · free tier`, `OpenAI Transcribe · cloud · gpt-transcribe`, သို့မဟုတ် `OpenCode Transcribe · cloud · gpt-transcribe`
+2. သက်ဆိုင်ရာ API key ကို ရယူပါ:
+   - Gemini — [Google AI Studio API key](https://aistudio.google.com/apikey) (billing မလို)
+   - OpenAI — [OpenAI API keys](https://platform.openai.com/api-keys) (credits/balance လိုတယ်)
+   - OpenCode — [OpenCode Console](https://opencode.ai/console) API key (`oc_sk_...`, credits လိုတယ်)
+3. App ရဲ့ API key field မှာ key ထည့်ပြီး **Save** နှိပ်ပါ (Keychain မှာ သီးသန့်သိမ်းမယ်; key ကို screen ပေါ်/Repo ထဲ မပြပါ)
+4. `API key saved in Keychain` ပြပြီး **Record** enable ဖြစ်လာမယ်; **Record** > ဗမာလိုပြော > **Stop** နှိပ်ပါ
+5. Internet လိုအပ်တယ်:
+   - Gemini — base64 WAV ကို `POST https://generativelanguage.googleapis.com/v1beta/interactions` ကို `gemini-transcribe-1` + `language_codes: ["my-MM"]` နဲ့ ပို့တယ်။ Free tier: 30 requests/min · 100,000 tokens/min · 300 requests/day; free-tier content ကို Google က product ပိုကောင်းအောင် သုံးနိုင်တယ်
+   - OpenAI — multipart WAV ကို `POST https://api.openai.com/v1/audio/transcriptions` ကို `gpt-transcribe`, `languages[]=my` နဲ့ ပို့တယ် (25 MB guard)
+   - OpenCode — multipart WAV ကို `POST https://opencode.ai/inference/openai/v1/audio/transcriptions` ကို `gpt-transcribe`, `languages[]=my` နဲ့ ပို့တယ် (25 MB guard)
+6. Error တွေ့ရင်: `... API key missing` — key ထည့်ပါ; `... request failed: ...` — internet/key/quota/credits error message ကို စစ်ပါ; `Microphone permission denied` — iPhone Settings > Privacy & Security > Microphone > BurmeseASRProbe ကို enable လုပ်ပါ
 
 ### $\color{cyan}{\text{၇.၃ Offline နှင့် အရည်အသွေးစမ်းသပ်ခြင်း}}$
 
 | Test | လုပ်ဆောင်ချက် | စစ်ဆေးရန် |
 | --- | --- | --- |
-| Offline — Apple Speech | On-device asset ရပြီးနောက် Airplane mode ဖွင့် | Transcript ထွက်ရမယ် |
-| Offline — WhisperKit | Model download ပြီးနောက် Airplane mode ဖွင့် | Transcript ထွက်ရမယ် |
+| Offline — Apple Speech | en-US on-device asset ရပြီးနောက် Airplane mode ဖွင့် | English transcript ထွက်ရမယ် |
+| Cloud — Gemini/OpenAI/OpenCode | Internet ရှိပြီး API key သိမ်းထား | Transcript ထွက်ရမယ်; Airplane mode မှာ network error ရှင်းရှင်းလင်းလင်း ပြရမယ် |
 | Burmese only | ဗမာစကားသီးသန့် ၁၀–၂၀ ခု | စာသားမှန်မှု၊ latency |
 | Mixed language | ဗမာ + English technical terms (`matrix`, `service`, `opencode`) | English term မပျက်ခြင်း |
 | Noise | ဆူညံတဲ့ ပတ်ဝန်းကျင် | Accuracy နဲ့ error handling |
@@ -396,15 +387,16 @@ WhisperKit package မထည့်ထားရင် `WhisperKit package is not 
 | `Failed to register bundle identifier` | Bundle Identifier ကို unique ဖြစ်အောင်ပြောင်းပါ |
 | `No profiles for ... were found` | Signing & Capabilities မှာ Team ရွေးထားကြောင်းနဲ့ Automatically manage signing check ဖြစ်ကြောင်းစစ်ပါ |
 | `The maximum number of apps for free provisioning has been reached` | Free account ရဲ့ app limit ပြည့်နေခြင်း; app အဟောင်း/မလိုတာကို ဖျက်ပါ သို့မဟုတ် paid account သုံးပါ |
-| WhisperKit `canImport` true မဖြစ်ခြင်း | File > Add Package Dependencies ကနေ `argmax-oss-swift` ထည့်ပြီး product **WhisperKit** ကို target dependency မှာ သေချာထည့်ပါ |
-| WhisperKit model download မရခြင်း | Internet/Wi-Fi စစ်ပါ၊ app foreground ထားပါ၊ storage လွတ်စေပါ၊ ပြန် run ကြည့်ပါ |
-| Apple Speech on-device မရခြင်း | Device ပေါ်မှာ `my-MM` on-device asset/support ရှိမရှိစစ်ပါ; မရရင် **WhisperKit** ကို သုံးပါ |
-| Mic/Speech permission ငြင်းပြီး ပြန်မေးမလာခြင်း | iPhone Settings > Privacy & Security > Microphone / Speech Recognition > BurmeseASRProbe ကို enable လုပ်ပါ |
+| Gemini `API key missing` / `request failed` | Model card မှာ AI Studio key ထည့်ပြီး Save လုပ်ပါ; internet/key/quota (30 RPM, 300/day) စစ်ပါ; key မှားရင် Remove ပြီး ပြန်ထည့်ပါ |
+| OpenAI/OpenCode `API key missing` / `request failed` | သက်ဆိုင်ရာ API key ကို field မှာ ထည့်/Save လုပ်ပါ; internet, key, credits/balance နဲ့ 25 MB file limit စစ်ပါ |
+| Apple Speech en-US on-device မရခြင်း | Device ပေါ်မှာ English on-device asset ရှိမရှိစစ်ပါ; မရရင် Gemini/OpenAI/OpenCode cloud ကို သုံးပါ |
+| Speech recognition permission ငြင်းပြီး ပြန်မေးမလာခြင်း | iPhone Settings > Privacy & Security > Speech Recognition > BurmeseASRProbe ကို enable လုပ်ပါ |
+| Mic permission ငြင်းပြီး ပြန်မေးမလာခြင်း | iPhone Settings > Privacy & Security > Microphone > BurmeseASRProbe ကို enable လုပ်ပါ |
 | App ၇ ရက်နောက် ဖွင့်မရခြင်း | Free Personal Team သက်တမ်းကုန်ခြင်း; Xcode ကနေ ပြန် Run/Install လုပ်ပါ |
 
 ## $\color{red}{\text{နောက်ဆက်တွဲ — Phase 2 အကူးအပြောင်း}}$
 
-POC မှာ Apple Speech နဲ့ WhisperKit ရဲ့ accuracy, latency, memory ကို iPhone 17 Pro Max ပေါ်မှာ တိုင်းပြီးရင်:
+POC မှာ Apple Speech (EN, on-device), Gemini Transcribe 1, OpenAI `gpt-transcribe`, OpenCode `gpt-transcribe` တို့ရဲ့ accuracy, latency, memory ကို iPhone 17 Pro Max ပေါ်မှာ တိုင်းပြီးရင်:
 
 1. ပိုကောင်းတဲ့ engine ကို ရွေးပါ
 2. `apple/01_element_x_burmese_asr_pipeline.md` ထဲက composer integration အဆင့်ကို ဆက်လုပ်ပါ
@@ -413,10 +405,19 @@ POC မှာ Apple Speech နဲ့ WhisperKit ရဲ့ accuracy, latency, mem
 
 References:
 - [01_element_x_burmese_asr_pipeline.md](01_element_x_burmese_asr_pipeline.md)
+- [03_asr_models_and_flow.md](03_asr_models_and_flow.md)
 - [poc/BurmeseASRProbe](poc/BurmeseASRProbe)
 - [Apple Developer Downloads](https://developer.apple.com/download/all/)
 - [Apple Developer Program](https://developer.apple.com/programs/)
-- [WhisperKit — argmax-oss-swift](https://github.com/argmaxinc/argmax-oss-swift)
+- [Apple Speech framework — SFSpeechRecognizer](https://developer.apple.com/documentation/speech/sfspeechrecognizer)
+- [Gemini API — Audio transcription](https://ai.google.dev/gemini-api/docs/transcribe)
+- [Gemini Transcribe 1 model](https://ai.google.dev/gemini-api/docs/models/gemini-transcribe-1)
+- [Google AI Studio API key](https://aistudio.google.com/apikey)
+- [OpenAI — File transcription (gpt-transcribe)](https://platform.openai.com/docs/guides/speech-to-text)
+- [OpenAI API keys](https://platform.openai.com/api-keys)
+- [OpenCode Console API](https://opencode.ai/docs/console/api/)
+- [OpenCode Console](https://opencode.ai/console)
+- [Managing your simulated and physical devices in Device Hub](https://developer.apple.com/documentation/xcode/managing-your-simulated-and-physical-devices-in-device-hub)
 - [01_markdown_header_rules.md](../rom_dynamics_rules/.rom_dynamics_rules/rules/01_markdown_header_rules.md)
 - [02_markdown_update_rules.md](../rom_dynamics_rules/.rom_dynamics_rules/rules/02_markdown_update_rules.md)
 - [03_markdown_reference_rules.md](../rom_dynamics_rules/.rom_dynamics_rules/rules/03_markdown_reference_rules.md)
