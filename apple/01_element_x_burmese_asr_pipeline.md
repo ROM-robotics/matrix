@@ -134,7 +134,8 @@ ElementX/Sources/Services/BurmeseASR/
 ├── OpenAITranscriptionEngine.swift # OpenAI / OpenCode cloud multipart API
 ├── CloudKeyStore.swift             # provider API keys in Keychain
 ├── BurmeseTranslationService.swift # !ai reply → Burmese translation provider fallback
-├── BurmeseSpeechSynthesizer.swift  # AVSpeechSynthesizer Burmese TTS queue
+├── GeminiTextToSpeechEngine.swift  # Gemini free-tier TTS (gemini-3.8-flash-tts) Burmese WAV
+├── BurmeseSpeechSynthesizer.swift  # Gemini TTS playback + Apple en-US English fallback queue
 └── BurmeseAudioRecorder.swift      # 16 kHz mono WAV + level meter
 
 ElementX/Sources/Screens/BurmeseASR/
@@ -166,6 +167,7 @@ ElementX/Sources/Screens/BurmeseASR/
 - Permission denied, no speech, ASR failure, timeout, Gemini network/key error စတဲ့ error state တွေ အကုန်ထည့်ထားပါတယ်
 - Composer mode မှာ `!ai` နှင့် `!cmd` ရွေးထားရင် ပို့တဲ့အချိန် prefix ကို အလိုအလျောက် ထည့်ပါတယ်
 - `matrix_term_bot.py` က `!ai` reply chunk တိုင်းမှာ user message ကို Matrix reply လုပ်ပေးပြီး Element X က `TextRoomTimelineItem.isAIReply` နဲ့ ခွဲခြားကာ `BurmeseTranslationService` + `BurmeseSpeechSynthesizer` နဲ့ ဗမာ translation နှင့် အသံဖတ်ခြင်းကို လုပ်ပါတယ်; room ဖွင့်ထားစဉ် အသစ်ရောက်တဲ့ reply ကို auto လုပ်ပြီး အဟောင်း reply အတွက် button နဲ့ manual လုပ်နိုင်ပါတယ်
+- iOS `AVSpeechSynthesizer` မှာ ဗမာအသံ မပါဝင်သဖြင့် ဗမာအသံဖတ်ခြင်းကို Gemini free-tier TTS (`gemini-3.8-flash-tts`) နဲ့ လုပ်ပြီး Gemini key မရှိ/error/quota ဖြစ်ရင် Apple en-US voice နဲ့ English reply ကို ဖတ်ပါတယ် (screen ပေါ်မှာ ဗမာ translation ဆက်ပြ)
 
 ### $\color{cyan}{\text{Phase 3 — Hardening နှင့် Testing}}$
 
@@ -175,7 +177,8 @@ ElementX/Sources/Screens/BurmeseASR/
 - ဖုန်းခေါ်ဆိုမှု/Siri/lock screen ဝင်လာချိန် audio session interruption ကို စမ်းပါ
 - Battery/CPU/memory နဲ့ latency (recording ရပ်ပြီး transcript ပေါ်ချိန်) ကို မှတ်တမ်းတင်ပါ
 - ဗမာ transcript မမှန်တဲ့အခါ user edit လုပ်နိုင်ကြောင်း သေချာပါ
-- `!ai` reply ကို ဗမာလို translate ပြီး `my-MM`/`my` အသံနဲ့ ဖတ်ကြောင်း၊ chunk များအစဉ်လိုက်ဖတ်ကြောင်း၊ stop/read aloud/retry buttons အလုပ်လုပ်ကြောင်း စမ်းပါ
+- `!ai` reply ကို ဗမာလို translate ပြီး Gemini TTS (`gemini-3.8-flash-tts`) ဗမာအသံနဲ့ ဖတ်ကြောင်း၊ chunk များအစဉ်လိုက်ဖတ်ကြောင်း၊ stop/read aloud/retry buttons အလုပ်လုပ်ကြောင်း စမ်းပါ
+- Gemini key မရှိ/ဖျက်ထား/network ပိတ်ထားချိန်မှာ Apple en-US voice နဲ့ English reply ဖတ်ပြီး screen ပေါ်မှာ ဗမာ translation ဆက်ပေါ်ကြောင်း စမ်းပါ
 - `!cmd` output နှင့် အခြား message များမှာ `!ai` reply translation/TTS မပေါ်ကြောင်း စမ်းပါ
 
 ## $\color{red}{\text{စမ်းသပ်ရမယ့် Checklist}}$

@@ -203,8 +203,12 @@ Element X fork မှာ `!ai` mode နဲ့ ပို့လိုက်တဲ�
 - Element X က incoming text event ရဲ့ `properties.replyDetails` က `.loaded` ဖြစ်ပြီး မူလ message body က `!ai` နဲ့ စတဲ့ user message ဖြစ်ရင် `TextRoomTimelineItem.isAIReply` ကို true ပေးပါတယ်။ ကိုယ့် outgoing message နဲ့ reply မဟုတ်တဲ့ message တွေကို မယူပါ။
 - Reply ရဲ့ reply content ကို `BurmeseTranslationService` က cloud provider ရွေးပြီး ဗမာလို translate လုပ်ပါတယ်။ User ရွေးထားတဲ့ cloud model (Gemini/OpenAI/OpenCode) ကို အရင်စမ်းပြီး Keychain မှာ key ရှိတဲ့ ကျန် provider တွေကို အစဉ်လိုက် စမ်းပါတယ်။ Key မရှိရင် `API key missing` error ကို reply အောက်မှာ ပြပါတယ်။
 - Translation request က transcription အတွက်သုံးတဲ့ endpoint/model fallback အတူတူကိုပဲ သုံးပြီး `TranslationPrompt.burmeseSystemInstruction` နဲ့ English prose ကို ဗမာလို translate ဖို့၊ code block/inline code/shell command/file path/URL/number/Markdown structure/technical identifier တွေကို မပြောင်းဖို့ သတ်မှတ်ပါတယ်။
-- Translation ပြီးရင် `AVSpeechSynthesizer` (`my-MM` voice, မရှိရင် `my`) နဲ့ queue လုပ်ပြီး chunk အစဉ်လိုက် အသံဖတ်ပါတယ်။ Room ဖွင့်ထားစဉ် အသစ်ရောက်လာတဲ့ `!ai` reply တွေကို အလိုအလျောက် translate + ဖတ်ပြီး၊ အဟောင်း reply တွေအတွက် `Translate to Burmese & read aloud` button နဲ့ manual လုပ်နိုင်ပါတယ်။ ဖတ်နေစဉ် `Stop reading`, ပြီးရင် `Read aloud` ကို ပြန်နှိပ်နိုင်ပါတယ်။
-- Error/empty translation/voice မရှိခြင်းတို့ကို reply bubble အောက်မှာ ပြပြီး `Retry translation` ပေးပါတယ်; auto-send မလုပ်ပါ။
+- iOS ရဲ့ `AVSpeechSynthesizer` မှာ ဗမာအသံ (`my-MM` / `my`) မပါဝင်တာကြောင့် ဗမာအသံဖတ်ခြင်းကို **Gemini TTS free model** ဖြစ်တဲ့ `gemini-3.8-flash-tts` (Gemini API, `v1beta/interactions`, voice `Kore`, 130+ languages ထဲမှာ Burmese ပါဝင်) နဲ့ `GeminiTextToSpeechEngine` က လုပ်ပါတယ်။ ဒါက transcription/translation အတွက် သိမ်းထားတဲ့ **Gemini API key (Keychain)** ကိုပဲ ပြန်သုံးပါတယ်; key အသစ် မလိုပါ။
+- Gemini TTS free tier က input/output free ဖြစ်ပြီး တိုင်းတာထားတဲ့ limit က ~3 requests/min, ~10 requests/day ဖြစ်ပါတယ်; free-tier content ကို Google က product improve အတွက် သုံးနိုင်ပါတယ်။ Unary request က 24 kHz mono 16-bit WAV ကို `steps[].content[].data` (base64) နဲ့ ပြန်ပေးပြီး `AVAudioPlayer` နဲ့ ဖွင့်ပါတယ်။
+- Gemini key မရှိ/network error/quota ပြည့်/model error ဖြစ်ရင် **Apple en-US `AVSpeechSynthesizer`** နဲ့ မူရင်း **English reply** ကို ဖတ်ပေးပြီး screen ပေါ်မှာ ဗမာ translation ကို ဆက်ပြပါတယ်; info toast နဲ့ fallback သုံးကြောင်း အသိပေးပါတယ်။
+- OpenAI နဲ့ OpenCode မှာ free Burmese TTS မရှိပါ (OpenAI TTS က paid ဖြစ်ပြီး Burmese မပံ့ပိုး; OpenCode speech models က free tier/Go မပါ); ဒါကြောင့် TTS အတွက် Gemini key ကိုပဲ သုံးပါတယ်။
+- Chunk တွေကို queue လုပ်ပြီး အစဉ်လိုက် synthesize/play လုပ်ပါတယ်။ Room ဖွင့်ထားစဉ် အသစ်ရောက်လာတဲ့ `!ai` reply တွေကို အလိုအလျောက် translate + ဖတ်ပြီး၊ အဟောင်း reply တွေအတွက် `Translate to Burmese & read aloud` button နဲ့ manual လုပ်နိုင်ပါတယ်။ ဖတ်နေစဉ် `Stop reading`, ပြီးရင် `Read aloud` ကို ပြန်နှိပ်နိုင်ပါတယ်; `Stop` က လက်ရှိ network request/audio player/Apple voice အားလုံးကို ရပ်ပါတယ်။
+- Error/empty translation ကို reply bubble အောက်မှာ ပြပြီး `Retry translation` ပေးပါတယ်; auto-send မလုပ်ပါ။
 - UI state က `idle` → `loading` → `loaded` / `failed` ဖြစ်ပြီး speaking state ကို item အလိုက် သီးသန့်ထားပါတယ်။
 
 ```mermaid
@@ -220,7 +224,11 @@ flowchart TD
     TR["BurmeseTranslationService<br/>Keychain providers + fallback"]:::red
     STATE["Per-item state<br/>idle / loading / loaded / failed"]:::green
     UI["TextRoomTimelineView<br/>Burmese translation inline"]:::green
-    TTS["AVSpeechSynthesizer<br/>my-MM / my voice queue"]:::blue
+    TTS["BurmeseSpeechSynthesizer<br/>chunk queue + audio session"]:::blue
+    CLOUDTTS["GeminiTextToSpeechEngine<br/>gemini-3.8-flash-tts free tier"]:::red
+    PLAY["AVAudioPlayer<br/>WAV playback"]:::green
+    FALLBACK["Apple AVSpeechSynthesizer<br/>en-US reads English reply"]:::ctor
+    NOTICE["Info toast<br/>fallback voice used"]:::gray
     ERR["Inline error + retry<br/>no auto-send"]:::red
 
     USER --> BOT --> CHUNK --> DETECT
@@ -231,6 +239,8 @@ flowchart TD
     PROMPT --> TR
     TR --> STATE --> UI
     STATE -->|"loaded text"| TTS
+    TTS -->|"Gemini key + success"| CLOUDTTS --> PLAY
+    TTS -->|"no key / error / quota"| FALLBACK --> NOTICE
     TR -->|"error"| ERR
 
     classDef blue fill:#1565C0,stroke:#0D47A1,color:#FFFFFF,stroke-width:2px;
@@ -246,7 +256,8 @@ flowchart TD
 | --- | --- |
 | `BurmeseASRService.swift` | `ASRModel` (၄ မျိုး), `ASREngineKind`, `ASRError`, `BurmeseASRService` protocol (`transcribe` + `translateToEnglish` + `translateToBurmese`) နှင့် `TranslationPrompt` (English/Burmese system instruction) |
 | `BurmeseTranslationService.swift` | `!ai` reply ကို ဗမာလို translate လုပ်ဖို့ Keychain ထဲက cloud provider ရွေးချယ်ခြင်းနှင့် provider fallback |
-| `BurmeseSpeechSynthesizer.swift` | `AVSpeechSynthesizer` နဲ့ ဗမာအသံဖတ်ခြင်း၊ chunk queue နှင့် stop/speaking state |
+| `GeminiTextToSpeechEngine.swift` | Gemini free-tier TTS (`gemini-3.8-flash-tts`, `v1beta/interactions`, voice `Kore`) နဲ့ ဗမာစာကို WAV အဖြစ်ထုတ်ခြင်း; response `steps[].content[].data` base64 ဖတ်ခြင်း |
+| `BurmeseSpeechSynthesizer.swift` | Chunk queue, Gemini TTS → `AVAudioPlayer`, key/error/quota ဖြစ်ရင် Apple `AVSpeechSynthesizer` en-US နဲ့ English reply ဖတ်ခြင်း, stop/speaking state နှင့် fallback notice |
 | `VoiceInputController.swift` (POC) / `BurmeseASRController.swift` (Element X) | Model selection/persist, Record/Stop/Cancel, cloud API key save/remove, transcribe → translate → preview state |
 | `AppleSpeechEngine.swift` | Apple Speech `en-US` on-device recognizer နှင့် Speech permission; translation မလိုဘဲ text ကို ပြန်ပေး |
 | `GeminiEngine.swift` | `gemini-transcribe-1` Interactions API REST client (fallback `gemini-3.5-transcribe`) နှင့် latest/fallback flash-lite translation (English နှင့် Burmese output) |
@@ -280,7 +291,7 @@ xcodebuild -project ElementX.xcodeproj -scheme ElementX \
 - OpenAI စမ်းရန် `OpenAI Transcribe · cloud · gpt-transcribe` ရွေး → OpenAI API key ထည့်/Save → **Record** → ဗမာလိုပြော → **Stop**။
 - OpenCode စမ်းရန် `OpenCode Transcribe · cloud · gpt-transcribe` ရွေး → OpenCode API key (`oc_sk_...`) ထည့်/Save → **Record** → ဗမာလိုပြော → **Stop**။
 - Element X မှာ cloud model ၃ မျိုးအတွက် ဗမာ transcript ကို English လို translate ပြီးမှ composer text field ထဲ ထည့်ပါတယ်; user က English message ကို edit/confirm လုပ်ပြီး **Send** နှိပ်မှ room ထဲ ပို့ပါတယ်။ Composer ရဲ့ `!ai` / `!cmd` mode က ပို့တဲ့အချိန် prefix ကို အလိုအလျောက် ထည့်ပေးပါတယ်။
-- `!ai` mode နဲ့ ပို့ပြီး bot reply ရောက်လာရင် reply ကို ဗမာလို translate ပြီး `AVSpeechSynthesizer` နဲ့ အသံဖတ်ပါတယ်; အသေးစိတ်ကို အပေါ်က `AI Reply ဗမာဘာသာပြန်ခြင်းနှင့် အသံဖတ်ခြင်း` အပိုင်းမှာ ကြည့်ပါ။
+- `!ai` mode နဲ့ ပို့ပြီး bot reply ရောက်လာရင် reply ကို ဗမာလို translate ပြီး Gemini TTS (`gemini-3.8-flash-tts`) နဲ့ အသံဖတ်ပါတယ်; Gemini key မရှိ/error/quota ဖြစ်ရင် Apple en-US voice နဲ့ English reply ကို ဖတ်ပြီး screen မှာ ဗမာ translation ကို ဆက်ပြပါတယ်။ အသေးစိတ်ကို အပေါ်က `AI Reply ဗမာဘာသာပြန်ခြင်းနှင့် အသံဖတ်ခြင်း` အပိုင်းမှာ ကြည့်ပါ။
 
 ## $\color{red}{\text{စစ်ဆေးမှု အခြေအနေ}}$
 
@@ -307,5 +318,11 @@ References:
 - [OpenCode Console API](https://opencode.ai/docs/console/api/)
 - [OpenCode Console models and transcription endpoints](https://opencode.ai/docs/zen/)
 - [OpenCode Console](https://opencode.ai/console)
+- [Gemini API — Text-to-speech generation (v1beta interactions, Burmese support)](https://aistudio.google.com/docs/speech-generation)
+- [Gemini 3.8 Flash TTS model & pricing (free tier)](https://aistudio.google.com/docs/models/gemini-3.8-flash-tts)
+- [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing)
+- [OpenAI Text-to-speech (Burmese not listed; Speech API deprecated Jan 6 2027)](https://developers.openai.com/api/docs/guides/text-to-speech)
+- [OpenCode Console speech models (not in free tier/Go)](https://opencode.ai/docs/console/models/)
 - [AVSpeechSynthesizer — Apple Developer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer)
+- [AVAudioPlayer — Apple Developer](https://developer.apple.com/documentation/avfaudio/avaudioplayer)
 - [Matrix client-server spec — m.relates_to / m.in_reply_to](https://spec.matrix.org/latest/client-server-api/#rich-replies)
