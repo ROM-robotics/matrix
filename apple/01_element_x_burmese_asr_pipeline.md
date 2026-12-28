@@ -1,13 +1,13 @@
 # $\color{#00c853}{\text{iPhone 17 Pro Max အတွက် Element X နှင့် ဗမာ ASR Pipeline}}$
 
-ဒီစာရွက်စာတမ်းက Element X iOS ကို fork/customize လုပ်ပြီး chat group ထဲမှာ mic ကနေ အသံယူကာ ဗမာ transcript ရပြီးမှ message အဖြစ် ပို့နိုင်တဲ့ pipeline ကို အကြံပြုထားပါတယ်။ Standalone POC (`apple/poc/BurmeseASRProbe/`) နှင့် `element-x-ios` fork မှာ **model ၄ မျိုး** — Apple Speech (English, on-device), Gemini Transcribe 1 (cloud, free tier), OpenAI Transcribe (cloud, `gpt-transcribe`), OpenCode Transcribe (cloud, `gpt-transcribe`) — ကိုပဲ သုံးထားပြီး local Whisper/CoreML model အားလုံးကို ဖျက်ထားပါတယ်။ Cloud model ၃ မျိုးကို user ကိုယ်တိုင် ရွေးပြီး API key ထည့်မှသာ သုံးပါတယ်။
+ဒီစာရွက်စာတမ်းက Element X iOS ကို fork/customize လုပ်ပြီး chat group ထဲမှာ mic ကနေ အသံယူကာ ဗမာ transcript ရပြီးမှ message အဖြစ် ပို့နိုင်တဲ့ pipeline ကို အကြံပြုထားပါတယ်။ Standalone POC (`apple/poc/BurmeseASRProbe/`) နှင့် `element-x-ios` fork မှာ **model ၄ မျိုး** — Apple Speech (English, on-device), Gemini Transcribe 1 (cloud, free tier), OpenAI Transcribe (cloud, `gpt-transcribe`), OpenCode Transcribe (cloud, `gpt-transcribe`) — ကိုပဲ သုံးထားပြီး local Whisper/CoreML model အားလုံးကို ဖျက်ထားပါတယ်။ Cloud model ၃ မျိုးကို user ကိုယ်တိုင် ရွေးပြီး API key ထည့်မှသာ သုံးပါတယ်။ Element X fork မှာ `!ai` mode နဲ့ ပို့လိုက်တဲ့ message အတွက် bot reply ကို ဗမာလို translate ပြီး အသံဖတ်ပေးတဲ့ feature ကိုလည်း ထည့်ထားပါတယ်။
 
 ## $\color{red}{\text{ရည်ရွယ်ချက်နှင့် ကန့်သတ်ချက်များ}}$
 
-- **Target device:** iPhone 17 Pro Max (iOS 26 / Xcode 26 environment)
+- **Target device:** iPhone 17 Pro Max (iOS 26 / Xcode 27.3 environment)
 - **Target app:** Element X iOS (`element-hq/element-x-ios`) ကို အခြေခံကာ customize
 - **Input:** in-app mic button (chat composer အနီး)၊ အသံကို 16 kHz mono 16-bit WAV အဖြစ် record
-- **Output:** Cloud model ၃ မျိုးအတွက် Burmese transcript ကို English လို translate ပြီး composer ထဲ ထည့်မယ်; user က English message ကို အတည်ပြု/edit ပြီးမှ ပို့မယ် (Apple Speech EN က English transcript ကို တိုက်ရိုက်ထည့်မယ်)
+- **Output:** Cloud model ၃ မျိုးအတွက် Burmese transcript ကို English လို translate ပြီး composer ထဲ ထည့်မယ်; user က English message ကို အတည်ပြု/edit ပြီးမှ ပို့မယ် (Apple Speech EN က English transcript ကို တိုက်ရိုက်ထည့်မယ်); `!ai` bot reply တွေကို ဗမာလို translate ပြီး အသံဖတ်မယ်
 - **Privacy:** Default က on-device Apple Speech (English) ဖြစ်တယ်။ Gemini/OpenAI/OpenCode cloud model ကို user ရွေးပြီး API key ထည့်မှသာ သုံးမယ်; ထိုအခါ audio က သက်ဆိုင်ရာ cloud server ဆီ ပို့မယ်
 - **Matrix:** Element X ရဲ့ existing `matrix-rust-sdk` send + E2EE pipeline ကို ဆက်သုံးမယ်; Matrix protocol ကို အသစ်ရေးစရာမလို
 
@@ -133,6 +133,8 @@ ElementX/Sources/Services/BurmeseASR/
 ├── GeminiEngine.swift              # Gemini cloud Interactions API
 ├── OpenAITranscriptionEngine.swift # OpenAI / OpenCode cloud multipart API
 ├── CloudKeyStore.swift             # provider API keys in Keychain
+├── BurmeseTranslationService.swift # !ai reply → Burmese translation provider fallback
+├── BurmeseSpeechSynthesizer.swift  # AVSpeechSynthesizer Burmese TTS queue
 └── BurmeseAudioRecorder.swift      # 16 kHz mono WAV + level meter
 
 ElementX/Sources/Screens/BurmeseASR/
@@ -162,6 +164,8 @@ ElementX/Sources/Screens/BurmeseASR/
 - Composer toolbar ရဲ့ attachment picker ဘေးက mic button က Burmese Voice Input sheet ဖွင့်ပြီး transcript ကို composer text field ထဲ ထည့်ပါတယ်; user က **Send** နှိပ်မှ existing timeline send pipeline ကနေတဆင့် room ထဲ ပို့ပါတယ်
 - `project.yml`/`target.yml` ထဲက WhisperKit SPM package နှင့် `Models` folder reference ကို ဖယ်ထားပြီး `ElementX/Sources/Services/BurmeseASR/` (engines + `CloudKeyStore`) နှင့် `ElementX/Sources/Screens/BurmeseASR/` (controller + sheet UI) ကို ထည့်ထားပါတယ်
 - Permission denied, no speech, ASR failure, timeout, Gemini network/key error စတဲ့ error state တွေ အကုန်ထည့်ထားပါတယ်
+- Composer mode မှာ `!ai` နှင့် `!cmd` ရွေးထားရင် ပို့တဲ့အချိန် prefix ကို အလိုအလျောက် ထည့်ပါတယ်
+- `matrix_term_bot.py` က `!ai` reply chunk တိုင်းမှာ user message ကို Matrix reply လုပ်ပေးပြီး Element X က `TextRoomTimelineItem.isAIReply` နဲ့ ခွဲခြားကာ `BurmeseTranslationService` + `BurmeseSpeechSynthesizer` နဲ့ ဗမာ translation နှင့် အသံဖတ်ခြင်းကို လုပ်ပါတယ်; room ဖွင့်ထားစဉ် အသစ်ရောက်တဲ့ reply ကို auto လုပ်ပြီး အဟောင်း reply အတွက် button နဲ့ manual လုပ်နိုင်ပါတယ်
 
 ### $\color{cyan}{\text{Phase 3 — Hardening နှင့် Testing}}$
 
@@ -171,6 +175,8 @@ ElementX/Sources/Screens/BurmeseASR/
 - ဖုန်းခေါ်ဆိုမှု/Siri/lock screen ဝင်လာချိန် audio session interruption ကို စမ်းပါ
 - Battery/CPU/memory နဲ့ latency (recording ရပ်ပြီး transcript ပေါ်ချိန်) ကို မှတ်တမ်းတင်ပါ
 - ဗမာ transcript မမှန်တဲ့အခါ user edit လုပ်နိုင်ကြောင်း သေချာပါ
+- `!ai` reply ကို ဗမာလို translate ပြီး `my-MM`/`my` အသံနဲ့ ဖတ်ကြောင်း၊ chunk များအစဉ်လိုက်ဖတ်ကြောင်း၊ stop/read aloud/retry buttons အလုပ်လုပ်ကြောင်း စမ်းပါ
+- `!cmd` output နှင့် အခြား message များမှာ `!ai` reply translation/TTS မပေါ်ကြောင်း စမ်းပါ
 
 ## $\color{red}{\text{စမ်းသပ်ရမယ့် Checklist}}$
 
@@ -186,6 +192,8 @@ ElementX/Sources/Screens/BurmeseASR/
 | Interruption | ဖုန်းခေါ်/Siri/lock ဖြစ်ချိန် mic session ပြန်ကောင်း |
 | E2EE | Encrypted room ထဲ transcript ပို့ပြီး အခြား device မှာ ဖတ် |
 | Error | Model မရှိ/ASR fail/timeout/network/key error ဖြစ်ရင် retry/error UI |
+| `!ai` reply | `!ai` mode နဲ့ ပို့ပြီး bot reply ရောက်လာရင် ဗမာ translation ပေါ်ပြီး အသံဖတ်ခြင်း၊ chunk များအစဉ်လိုက်၊ stop/read aloud/retry အလုပ်လုပ် |
+| `!cmd` scope | `!cmd` output နှင့် အခြား message များမှာ `!ai` reply translation/TTS မပေါ် |
 
 ## $\color{red}{\text{လုံခြုံရေးနှင့် ဥပဒေရေးရာ သတိပြုချက်}}$
 

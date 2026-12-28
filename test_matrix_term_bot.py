@@ -448,6 +448,10 @@ class AiCommandFlowTests(BaseAsyncTest):
         r, ev = make_event("!ai")
         await mtb.on_message(r, ev, client, 1_000_000)
         self.assertIn("OpenCode AI commands:", client.bodies[-1])
+        self.assertEqual(
+            client.sent[-1][2]["m.relates_to"],
+            {"m.in_reply_to": {"event_id": ev.event_id}},
+        )
 
         # !ai auto on
         r, ev = make_event("!ai auto on")

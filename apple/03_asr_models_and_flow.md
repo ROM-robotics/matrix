@@ -195,16 +195,67 @@ flowchart LR
     classDef gray fill:#B0BEC5,stroke:#78909C,color:#263238,stroke-width:2px;
 ```
 
+## $\color{red}{\text{AI Reply ဗမာဘာသာပြန်ခြင်းနှင့် အသံဖတ်ခြင်း}}$
+
+Element X fork မှာ `!ai` mode နဲ့ ပို့လိုက်တဲ့ message အတွက် bot က ပြန်ပို့တဲ့ reply တွေကို ဗမာလို translate ပြီး အသံဖတ်ပေးပါတယ်။ ဒါက `!ai` reply တွေအတွက်ပဲ သက်ဆိုင်ပြီး `!cmd` output တွေမှာ မပြုလုပ်ပါဘူး။
+
+- `matrix_term_bot.py` ရဲ့ `send_text` က `reply_to_event_id` ကို optional လက်ခံပြီး `!ai` reply chunk တစ်ခုချင်းစီမှာ Matrix reply relation (`m.relates_to.m.in_reply_to.event_id`) ကို ထည့်ပါတယ်; `!ai` help/status/new/stop/model/agent reply တွေနဲ့ long reply chunk တွေအားလုံးပါ ပါဝင်ပါတယ်။
+- Element X က incoming text event ရဲ့ `properties.replyDetails` က `.loaded` ဖြစ်ပြီး မူလ message body က `!ai` နဲ့ စတဲ့ user message ဖြစ်ရင် `TextRoomTimelineItem.isAIReply` ကို true ပေးပါတယ်။ ကိုယ့် outgoing message နဲ့ reply မဟုတ်တဲ့ message တွေကို မယူပါ။
+- Reply ရဲ့ reply content ကို `BurmeseTranslationService` က cloud provider ရွေးပြီး ဗမာလို translate လုပ်ပါတယ်။ User ရွေးထားတဲ့ cloud model (Gemini/OpenAI/OpenCode) ကို အရင်စမ်းပြီး Keychain မှာ key ရှိတဲ့ ကျန် provider တွေကို အစဉ်လိုက် စမ်းပါတယ်။ Key မရှိရင် `API key missing` error ကို reply အောက်မှာ ပြပါတယ်။
+- Translation request က transcription အတွက်သုံးတဲ့ endpoint/model fallback အတူတူကိုပဲ သုံးပြီး `TranslationPrompt.burmeseSystemInstruction` နဲ့ English prose ကို ဗမာလို translate ဖို့၊ code block/inline code/shell command/file path/URL/number/Markdown structure/technical identifier တွေကို မပြောင်းဖို့ သတ်မှတ်ပါတယ်။
+- Translation ပြီးရင် `AVSpeechSynthesizer` (`my-MM` voice, မရှိရင် `my`) နဲ့ queue လုပ်ပြီး chunk အစဉ်လိုက် အသံဖတ်ပါတယ်။ Room ဖွင့်ထားစဉ် အသစ်ရောက်လာတဲ့ `!ai` reply တွေကို အလိုအလျောက် translate + ဖတ်ပြီး၊ အဟောင်း reply တွေအတွက် `Translate to Burmese & read aloud` button နဲ့ manual လုပ်နိုင်ပါတယ်။ ဖတ်နေစဉ် `Stop reading`, ပြီးရင် `Read aloud` ကို ပြန်နှိပ်နိုင်ပါတယ်။
+- Error/empty translation/voice မရှိခြင်းတို့ကို reply bubble အောက်မှာ ပြပြီး `Retry translation` ပေးပါတယ်; auto-send မလုပ်ပါ။
+- UI state က `idle` → `loading` → `loaded` / `failed` ဖြစ်ပြီး speaking state ကို item အလိုက် သီးသန့်ထားပါတယ်။
+
+```mermaid
+flowchart TD
+    USER["User sends !ai prompt"]:::ctor
+    BOT["matrix_term_bot.py<br/>send_text reply relation"]:::blue
+    CHUNK["Chunked m.text events<br/>each replies to prompt"]:::blue
+    DETECT{"TextRoomTimelineItem.isAIReply?"}:::gray
+    SKIP["Keep normal message UI"]:::gray
+    AUTO{"New reply while room open?"}:::gray
+    MANUAL["Manual button<br/>older reply translate/read"]:::ctor
+    PROMPT["TranslationPrompt<br/>burmeseSystemInstruction"]:::green
+    TR["BurmeseTranslationService<br/>Keychain providers + fallback"]:::red
+    STATE["Per-item state<br/>idle / loading / loaded / failed"]:::green
+    UI["TextRoomTimelineView<br/>Burmese translation inline"]:::green
+    TTS["AVSpeechSynthesizer<br/>my-MM / my voice queue"]:::blue
+    ERR["Inline error + retry<br/>no auto-send"]:::red
+
+    USER --> BOT --> CHUNK --> DETECT
+    DETECT -->|"no"| SKIP
+    DETECT -->|"yes"| AUTO
+    AUTO -->|"yes: auto translate + read"| TR
+    AUTO -->|"no: manual action"| MANUAL --> TR
+    PROMPT --> TR
+    TR --> STATE --> UI
+    STATE -->|"loaded text"| TTS
+    TR -->|"error"| ERR
+
+    classDef blue fill:#1565C0,stroke:#0D47A1,color:#FFFFFF,stroke-width:2px;
+    classDef ctor fill:#90CAF9,stroke:#1E88E5,color:#0D47A1,stroke-width:2px;
+    classDef green fill:#A5D6A7,stroke:#43A047,color:#1B5E20,stroke-width:2px;
+    classDef red fill:#EF5350,stroke:#C62828,color:#FFFFFF,stroke-width:2px;
+    classDef gray fill:#B0BEC5,stroke:#78909C,color:#263238,stroke-width:2px;
+```
+
 ## $\color{red}{\text{File တစ်ခုချင်း တာဝန်}}$
 
 | ဖိုင် | တာဝန် |
 | --- | --- |
-| `BurmeseASRService.swift` | `ASRModel` (၄ မျိုး), `ASREngineKind`, `ASRError`, `BurmeseASRService` protocol (`transcribe` + `translateToEnglish`) နှင့် `TranslationPrompt` |
+| `BurmeseASRService.swift` | `ASRModel` (၄ မျိုး), `ASREngineKind`, `ASRError`, `BurmeseASRService` protocol (`transcribe` + `translateToEnglish` + `translateToBurmese`) နှင့် `TranslationPrompt` (English/Burmese system instruction) |
+| `BurmeseTranslationService.swift` | `!ai` reply ကို ဗမာလို translate လုပ်ဖို့ Keychain ထဲက cloud provider ရွေးချယ်ခြင်းနှင့် provider fallback |
+| `BurmeseSpeechSynthesizer.swift` | `AVSpeechSynthesizer` နဲ့ ဗမာအသံဖတ်ခြင်း၊ chunk queue နှင့် stop/speaking state |
 | `VoiceInputController.swift` (POC) / `BurmeseASRController.swift` (Element X) | Model selection/persist, Record/Stop/Cancel, cloud API key save/remove, transcribe → translate → preview state |
 | `AppleSpeechEngine.swift` | Apple Speech `en-US` on-device recognizer နှင့် Speech permission; translation မလိုဘဲ text ကို ပြန်ပေး |
-| `GeminiEngine.swift` | `gemini-transcribe-1` Interactions API REST client (fallback `gemini-3.5-transcribe`) နှင့် latest/fallback flash-lite translation |
-| `OpenAITranscriptionEngine.swift` | OpenAI / OpenCode multipart `/audio/transcriptions` client နှင့် fallback ပါတဲ့ chat completions translation |
+| `GeminiEngine.swift` | `gemini-transcribe-1` Interactions API REST client (fallback `gemini-3.5-transcribe`) နှင့် latest/fallback flash-lite translation (English နှင့် Burmese output) |
+| `OpenAITranscriptionEngine.swift` | OpenAI / OpenCode multipart `/audio/transcriptions` client နှင့် fallback ပါတဲ့ chat completions translation (English နှင့် Burmese output) |
 | `CloudKeyStore.swift` | Provider API keys ကို iOS Keychain မှာ သိမ်း/ဖတ်/ဖျက် |
+| `TextRoomTimelineItem.swift` | `!ai` user message ကို reply လုပ်ထားတဲ့ bot reply ကို `isAIReply` နဲ့ ခွဲခြားခြင်း |
+| `TextRoomTimelineView.swift` | `!ai` reply အောက်မှာ ဗမာ translation နှင့် read aloud/stop/retry controls ပြခြင်း |
+| `TimelineViewModel.swift` | အသစ်ရောက်လာတဲ့ `!ai` reply ကို auto translate + TTS လုပ်ခြင်း၊ item အလိုက် translation state နှင့် manual actions ကိုင်တွယ်ခြင်း |
+| `matrix_term_bot.py` | `!ai` reply/chunk တိုင်းမှာ Matrix reply relation ထည့်ပြီး Element X က reply ကို မှတ်မိနိုင်စေခြင်း |
 | `ContentView.swift` (POC) / `BurmeseASRSheet.swift` (Element X) | Model picker, API key UI, Record + waveform, transcript |
 | `AudioRecorder.swift` / `BurmeseAudioRecorder.swift` | 16 kHz mono 16-bit WAV recording နှင့် level metering |
 | `ComputeUsageMonitor.swift` | CPU/RAM/wall timing နှင့် signpost log |
@@ -229,11 +280,13 @@ xcodebuild -project ElementX.xcodeproj -scheme ElementX \
 - OpenAI စမ်းရန် `OpenAI Transcribe · cloud · gpt-transcribe` ရွေး → OpenAI API key ထည့်/Save → **Record** → ဗမာလိုပြော → **Stop**။
 - OpenCode စမ်းရန် `OpenCode Transcribe · cloud · gpt-transcribe` ရွေး → OpenCode API key (`oc_sk_...`) ထည့်/Save → **Record** → ဗမာလိုပြော → **Stop**။
 - Element X မှာ cloud model ၃ မျိုးအတွက် ဗမာ transcript ကို English လို translate ပြီးမှ composer text field ထဲ ထည့်ပါတယ်; user က English message ကို edit/confirm လုပ်ပြီး **Send** နှိပ်မှ room ထဲ ပို့ပါတယ်။ Composer ရဲ့ `!ai` / `!cmd` mode က ပို့တဲ့အချိန် prefix ကို အလိုအလျောက် ထည့်ပေးပါတယ်။
+- `!ai` mode နဲ့ ပို့ပြီး bot reply ရောက်လာရင် reply ကို ဗမာလို translate ပြီး `AVSpeechSynthesizer` နဲ့ အသံဖတ်ပါတယ်; အသေးစိတ်ကို အပေါ်က `AI Reply ဗမာဘာသာပြန်ခြင်းနှင့် အသံဖတ်ခြင်း` အပိုင်းမှာ ကြည့်ပါ။
 
 ## $\color{red}{\text{စစ်ဆေးမှု အခြေအနေ}}$
 
-- POC နှင့် Element X fork အတွက် simulator Debug နှင့် device Release (unsigned) build များကို စစ်ဆေးထားပါတယ်။
-- Physical iPhone ပေါ် live run၊ mic recording နှင့် Gemini/OpenAI/OpenCode API live request များကို agent က မစမ်းထားပါ — user ကိုယ်တိုင် build/install လုပ်ပြီး စမ်းရပါမယ်။
+- `matrix_term_bot.py` ကို `python3 -m py_compile` နှင့် reply relation unit tests စစ်ဆေးပြီးပါပြီ။
+- Element X fork ကို device Debug (Personal Team signed, `com.mrrobot.elementx2026`) နှင့် simulator Debug (arm64) build အောင်မြင်ပြီး paired iPhone ပေါ် install လုပ်ထားပါတယ်။
+- Physical iPhone ပေါ် live login၊ mic recording၊ Gemini/OpenAI/OpenCode API live request နှင့် `!ai` reply အသံဖတ်ခြင်းကို agent က မစမ်းထားပါ — user ကိုယ်တိုင် စမ်းရပါမယ်။
 
 ## $\color{red}{\text{ဖယ်ရှားထားတဲ့ Code/Model များ}}$
 
@@ -254,3 +307,5 @@ References:
 - [OpenCode Console API](https://opencode.ai/docs/console/api/)
 - [OpenCode Console models and transcription endpoints](https://opencode.ai/docs/zen/)
 - [OpenCode Console](https://opencode.ai/console)
+- [AVSpeechSynthesizer — Apple Developer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer)
+- [Matrix client-server spec — m.relates_to / m.in_reply_to](https://spec.matrix.org/latest/client-server-api/#rich-replies)
