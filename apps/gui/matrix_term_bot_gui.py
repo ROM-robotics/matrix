@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
 APP_DIR = Path(__file__).resolve().parent
 REPO_ROOT = APP_DIR.parent.parent
 HELPER = APP_DIR / "matrix_term_bot_service_helper.py"
-ICON_PATH = APP_DIR / "matrix-term-bot-manager.svg"
+ICON_PATH = APP_DIR / "matrix-term-bot-manager.png"
 PYTHON = "/usr/bin/python3"
 SERVICE_NAME = "matrix-term-bot.service"
 UNIT_PATH = Path("/etc/systemd/system/matrix-term-bot.service")

@@ -4,15 +4,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$SCRIPT_DIR/matrix_term_bot_gui.py"
 HELPER="$SCRIPT_DIR/matrix_term_bot_service_helper.py"
-ICON="$SCRIPT_DIR/matrix-term-bot-manager.svg"
+ICON="$SCRIPT_DIR/matrix-term-bot-manager.png"
 
 APPS_DIR="$HOME/.local/share/applications"
-ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 DESKTOP_DIR="$HOME/Desktop"
 DESKTOP_FILE="$APPS_DIR/matrix-term-bot-manager.desktop"
 
 mkdir -p "$APPS_DIR" "$ICON_DIR" "$DESKTOP_DIR"
-cp "$ICON" "$ICON_DIR/matrix-term-bot-manager.svg"
+cp "$ICON" "$ICON_DIR/matrix-term-bot-manager.png"
+rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/matrix-term-bot-manager.svg"
 chmod +x "$APP" "$HELPER"
 
 cat > "$DESKTOP_FILE" <<EOF
@@ -21,7 +22,7 @@ Type=Application
 Name=Matrix Terminal Bot Manager
 Comment=Start, stop, install, and uninstall the Matrix terminal bot service
 Exec=/usr/bin/python3 "$APP"
-Icon=$ICON_DIR/matrix-term-bot-manager.svg
+Icon=$ICON_DIR/matrix-term-bot-manager.png
 Terminal=false
 Categories=Utility;System;
 StartupNotify=true
