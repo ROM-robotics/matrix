@@ -1,3 +1,6 @@
 [submodule "element-x-ios"]
 	path = element-x-ios
 	url = git@github.com:Open-Source-Robotics-For-Myanmar/element-x-ios.git
+[submodule "element-x-android"]
+	path = element-x-android
+	url = git@github.com:ROM-robotics/element-x-android.git
