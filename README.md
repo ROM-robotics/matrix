@@ -65,6 +65,7 @@ set -a; source .env; set +a
 python matrix_term_bot.py
 # Ctrl+C နဲ့ ရပ်ပြီးရင်
 deactivate
+sudo apt install python3-pyqt6
 ```
 
 Element room ထဲမှာ `!cmd uptime` လို့ ပို့ပြီး စမ်းပါ။
