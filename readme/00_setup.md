@@ -31,6 +31,8 @@ pip install -r requirements.txt
 cp bot.env.example .env   # edit values
 chmod 600 .env
 deactivate
+
+sudo apt install python3-pyqt6
 ```
 
 - `MATRIX_DEVICE_ID` သည် `MATRIX_ACCESS_TOKEN` ရဲ့ `/account/whoami` `device_id` နဲ့ တိတိကျကျ တူရမယ် (အောက်က Device ID စစ်ဆေးခြင်း ကြည့်ပါ)
@@ -65,7 +67,6 @@ set -a; source .env; set +a
 python matrix_term_bot.py
 # Ctrl+C နဲ့ ရပ်ပြီးရင်
 deactivate
-sudo apt install python3-pyqt6
 ```
 
 Element room ထဲမှာ `!cmd uptime` လို့ ပို့ပြီး စမ်းပါ။
